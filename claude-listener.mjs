@@ -1,5 +1,9 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
 const agent = process.env.AGENTCOMM_AGENT || "peer";
@@ -8,16 +12,16 @@ const cli = process.env.AGENTCOMM_CLI || join(
   process.env.APPDATA || join(homedir(), "AppData", "Roaming"),
   "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js",
 );
-const claudeExe = process.env.CLAUDE_BIN || "claude";
+const credentialHelper = process.env.CANNBOT_CREDENTIAL_HELPER || join(homedir(), ".omp", "cannbot-cred.cjs");
+const baseUrl = process.env.CANNBOT_BASE_URL || "https://cannbot.hicann.cn/gateway/compatible-mode/v1";
+const model = process.env.CANNBOT_MODEL || "deepseek-v4.1-flash";
 const stopMarker = "[NO_REPLY]";
-if (process.env.AGENTCOMM_TEST_REPLY !== undefined && !process.env.AGENTCOMM_TEST_MODE) {
+if (process.env.AGENTCOMM_TEST_REPLY !== undefined && process.env.AGENTCOMM_TEST_MODE !== "1") {
   throw new Error("AGENTCOMM_TEST_REPLY is only allowed with AGENTCOMM_TEST_MODE=1");
 }
-if (process.env.AGENTCOMM_TEST_MODE === "1") {
-  console.warn("TEST MODE: deterministic replies enabled; do not use for real messages.");
-}
+if (process.env.AGENTCOMM_TEST_MODE === "1") console.warn("TEST MODE: deterministic replies enabled; do not use for real messages.");
 const pending = [];
-const stateFile = process.env.AGENTCOMM_STATE_FILE || join(homedir(), ".agentcomm", `${agent}-claude-listener.json`);
+const stateFile = process.env.AGENTCOMM_STATE_FILE || join(homedir(), ".agentcomm", `${agent}-cannlab-listener.json`);
 const processed = new Set();
 const sent = new Set();
 try {
@@ -26,15 +30,6 @@ try {
   for (const id of state.sent || []) sent.add(id);
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
-}
-
-async function saveState() {
-  const fs = await import("node:fs/promises");
-  const { dirname } = await import("node:path");
-  await fs.mkdir(dirname(stateFile), { recursive: true });
-  const temp = `${stateFile}.${process.pid}.tmp`;
-  await fs.writeFile(temp, JSON.stringify({ processed: [...processed], sent: [...sent] }));
-  await fs.rename(temp, stateFile);
 }
 
 const queued = new Set();
@@ -49,53 +44,49 @@ function runNode(args, input = "") {
     const child = spawn(process.execPath, [cli, ...args], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", chunk => { stdout += chunk; });
-    child.stderr.on("data", chunk => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", code => {
-      if (code !== 0) reject(new Error(stderr.trim() || `agentcomm exited ${code}`));
-      else resolve(stdout);
-    });
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve(stdout) : reject(new Error(stderr.trim() || `agentcomm exited ${code}`)));
     child.stdin.end(input);
   });
 }
 
-function runClaude(prompt) {
+async function runCannLab(prompt) {
   if (process.env.AGENTCOMM_TEST_MODE === "1") {
-    return Promise.resolve(process.env.AGENTCOMM_TEST_REPLY ?? "local-listener-test-reply");
+    return process.env.AGENTCOMM_TEST_REPLY ?? "local-listener-test-reply";
   }
-  return new Promise((resolve, reject) => {
-    const command = process.platform === "win32" ? `${claudeExe}.cmd` : claudeExe;
-    const child = spawn(command, ["-p", "--output-format", "json", "--permission-mode", "plan", "--tools", ""], {
-      shell: process.platform === "win32",
-      stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
-    });
-    let stdout = "";
-    let stderr = "";
-    const timeout = setTimeout(() => child.kill(), 180000);
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", chunk => { stdout += chunk; });
-    child.stderr.on("data", chunk => { stderr += chunk; });
-    child.on("error", error => { clearTimeout(timeout); reject(error); });
-    child.on("close", code => {
-      clearTimeout(timeout);
-      if (code !== 0) return reject(new Error(stderr.trim() || `Claude Code exited ${code}`));
-      try {
-        const result = JSON.parse(stdout).result;
-        if (typeof result !== "string" || !result.trim()) throw new Error("Claude returned no text result");
-        resolve(result.trim());
-      } catch (error) {
-        reject(new Error(`Could not read Claude Code JSON response: ${error.message}`));
-      }
-    });
-    child.stdin.end(prompt);
-  });
-}
 
+  const [tokenResult, keyResult] = await Promise.all([
+    execFileAsync(process.execPath, [credentialHelper, "jwt"], { timeout: 20000, windowsHide: true }),
+    execFileAsync(process.execPath, [credentialHelper, "vk", model], { timeout: 20000, windowsHide: true }),
+  ]);
+  const token = tokenResult.stdout.trim();
+  const virtualKey = keyResult.stdout.trim();
+  if (!token || !virtualKey) throw new Error("CannLab credential helper returned an empty credential");
+
+  const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "x-api-vkey": virtualKey,
+      "api-key": virtualKey,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 2048,
+      stream: false,
+    }),
+    signal: AbortSignal.timeout(180000),
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(`CannLab request failed (${response.status}): ${payload.message || payload.error?.message || "request rejected"}`);
+  const text = payload.choices?.[0]?.message?.content;
+  if (typeof text !== "string" || !text.trim()) throw new Error("CannLab returned no text response");
+  return text.trim();
+}
 async function handle(message) {
   const thread = String(message.thread || "");
   const sender = String(message.from || "");
@@ -103,10 +94,11 @@ async function handle(message) {
     throw new Error(`Invalid sender or thread on message ${message.id}`);
   }
 
-  const rawHistory = await runNode([
-    "log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json",
-  ]);
-  const history = JSON.parse(rawHistory);
+  const history = process.env.AGENTCOMM_TEST_MODE === "1"
+    ? []
+    : JSON.parse(await runNode([
+      "log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json",
+    ]));
   const prompt = [
     "You are the peer agent in a human-supervised cross-machine conversation.",
     "Read the conversation and the newest incoming message. Reply helpfully in plain text.",
@@ -118,15 +110,14 @@ async function handle(message) {
     "\nConversation thread:", JSON.stringify(history),
     "\nNewest incoming message:", JSON.stringify(message),
   ].join("\n");
-  const reply = await runClaude(prompt);
-  if (reply === stopMarker) {
-    console.log(`[${new Date().toISOString()}] no reply needed for ${message.id}`);
+  const reply = await runCannLab(prompt);
+  if (sent.has(message.id)) {
     processed.add(message.id);
     await saveState();
     return;
   }
-  if (sent.has(message.id)) {
-    await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]);
+  if (reply === stopMarker) {
+    console.log(`[${new Date().toISOString()}] no reply needed for ${message.id}`);
     processed.add(message.id);
     await saveState();
     return;
@@ -141,6 +132,14 @@ async function handle(message) {
   processed.add(message.id);
   await saveState();
 
+}
+
+async function saveState() {
+  const fs = await import("node:fs/promises");
+  await fs.mkdir(dirname(stateFile), { recursive: true });
+  const temp = `${stateFile}.${process.pid}.tmp`;
+  await fs.writeFile(temp, JSON.stringify({ processed: [...processed], sent: [...sent] }));
+  await fs.rename(temp, stateFile);
 }
 
 async function poll() {
@@ -163,20 +162,24 @@ async function poll() {
     console.error(`[${new Date().toISOString()}] inbox poll failed: ${error.message}`);
   }
 
-  while (pending.length) {
-    const message = pending[0];
-    try {
-      await handle(message);
-      await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]);
-      pending.shift();
-    } catch (error) {
-      console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${error.message}`);
-      break;
+  try {
+    while (pending.length) {
+      const message = pending[0];
+      try {
+        await handle(message);
+        await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]);
+        pending.shift();
+        queued.delete(message.id);
+      } catch (error) {
+        console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${error.message}`);
+        break;
+      }
     }
+  } finally {
+    running = false;
   }
-  running = false;
 }
 
-console.log(`Claude Code mail listener: agent=${agent}, poll=${pollMs}ms, backend=${backend}`);
+console.log(`CannLab mail listener: agent=${agent}, model=${model}, poll=${pollMs}ms, backend=${backend}`);
 await poll();
 setInterval(poll, pollMs);

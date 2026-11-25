@@ -28,6 +28,27 @@ agentcomm send peer "ping" --as ztfn --thread first-test --backend "git+https://
 ```
 
 同事从邮件里看到 `ping` 后，用自己的邮箱名向 `ztfn` 发送 `pong`，保留同一个 `--thread first-test`。发起方用 `inbox` 检查回信。
+### Claude Code 自动监听（实验）
+
+手动 `ping/pong` 只证明公网收发。以下监听器会轮询 `peer` 邮箱，将每条新邮件连同原线程历史交给一个**无工具权限**的 Claude Code `-p` 会话，并把生成的文本回发给原发件人和线程。需要在对方电脑的 PowerShell 中安装 `agentcomm 0.21.1`、Claude Code、Node.js，并已接受仓库邀请且完成 Git HTTPS 凭据授权。监听器处理的是信件正文；不要把它当作可在项目代码上执行工作的 agent。
+
+先把本仓克隆到一个**独立接入目录**（不要放进待处理的代码仓），再运行监听器。PowerShell 示例：
+
+```powershell
+git clone https://github.com/Emtemf/agent-mail-pilot.git $HOME\agent-mail-listener
+cd $HOME\agent-mail-listener
+npm install -g @yonidavidson/agentcomm@0.21.1
+git ls-remote https://github.com/Emtemf/agent-mail-pilot.git
+$env:AGENTCOMM_BACKEND = "git+https://github.com/Emtemf/agent-mail-pilot.git"
+$env:AGENTCOMM_AGENT = "peer"
+agentcomm register --as peer --status "Claude mail listener ready" --backend $env:AGENTCOMM_BACKEND --direct
+node .\claude-listener.mjs
+```
+
+保持该 PowerShell 窗口开启；按 `Ctrl+C` 停止监听器。另一个终端可运行 `agentcomm peek --as peer --backend $env:AGENTCOMM_BACKEND --direct --json` 检查未读邮件；此命令不会消费邮件。监听器收到信后会先 `peek`，生成回复并发出后才 `ack`；失败时信件仍保留，下一轮重试。若使用非默认 Node 全局安装目录，设置 `AGENTCOMM_CLI` 为 `agentcomm` 包内的 `dist/cli.js` 完整路径。
+**自动化边界：**监听器轮询是自动的；回复生成会启动独立的 Claude Code `-p` 进程，不会唤醒或恢复现有交互会话。`-p` 调用使用 Claude Code 当前机器上的认证和模型设置，按每条邮件产生模型调用费用。网络延迟会让响应延迟超过轮询间隔。只建议先用合成测试消息。
+
+双机验收时，Oh My Pi 一侧也必须运行并已验证可触发回复的监听器。先让两侧监听器运行，再发一条缺少请求编号的测试问题。检查原线程依次出现提问、自动追问、`R42` 和自动结果；任何人手动运行 inbox、复制消息或按回车都不算自动监听通过。
 
 ## 测试自动对话
 

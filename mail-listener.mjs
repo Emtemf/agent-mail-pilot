@@ -7,9 +7,18 @@ const agent = process.env.AGENTCOMM_AGENT || "peer";
 const pollMs = Number(process.env.AGENTCOMM_POLL_MS || 15000);
 const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
 const runner = process.env.AGENTCOMM_RUNNER || "codex";
-if (!['codex', 'claude'].includes(runner)) throw new Error('AGENTCOMM_RUNNER must be codex or claude');
-const binary = process.env.AGENTCOMM_RUNNER_BIN || (process.platform === 'win32' ? `${runner}.exe` : runner);
+if (!['codex', 'claude', 'omp'].includes(runner)) throw new Error('AGENTCOMM_RUNNER must be codex, claude or omp');
+const ompCli = process.env.AGENTCOMM_OMP_CLI;
+if (runner === 'omp' && !ompCli) throw new Error('Set AGENTCOMM_OMP_CLI to the Oh My Pi CLI JavaScript entry point');
+const workspace = process.env.AGENTCOMM_WORKSPACE;
+const allowWrite = process.env.AGENTCOMM_ALLOW_WRITE === '1';
+const allowedThreads = new Set((process.env.AGENTCOMM_ALLOWED_THREADS || '').split(',').map(value => value.trim()).filter(Boolean));
+const threadFilter = process.env.AGENTCOMM_THREAD;
+const binary = process.env.AGENTCOMM_RUNNER_BIN || (runner === 'omp' ? 'bun' : process.platform === 'win32' ? `${runner}.exe` : runner);
 const stopMarker = "[NO_REPLY]";
+if (workspace) console.log(`Workspace: ${workspace} (${allowWrite ? 'write enabled' : 'read-only'})`);
+if (threadFilter) allowedThreads.add(threadFilter);
+if (allowedThreads.size === 0 && !process.env.AGENTCOMM_ALLOW_ALL_THREADS) throw new Error('Set AGENTCOMM_ALLOWED_THREADS or AGENTCOMM_ALLOW_ALL_THREADS=1');
 const pending = [];
 const queued = new Set();
 const processed = new Set();
@@ -29,10 +38,11 @@ try {
 function runNode(args, input = "") {
   return runProcess(process.execPath, [cli, ...args], input);
 }
-
 function runProcess(binary, args, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { shell: false, timeout: 180000, stdio: ["pipe", "pipe", "pipe"] });
+    const options = { shell: false, timeout: 180000, stdio: ["pipe", "pipe", "pipe"] };
+    if (workspace) options.cwd = workspace;
+    const child = spawn(binary, args, options);
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
@@ -47,13 +57,17 @@ function runProcess(binary, args, input) {
 async function runAgent(prompt) {
   const args = runner === 'codex'
     ? ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
-    : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence'];
-  const output = await runProcess(binary, args, prompt);
+    : runner === 'omp'
+      ? [ompCli, '-p', '--offline', '--no-tools', '--no-extensions', '--no-context-files', '--no-session', prompt]
+      : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence'];
+  const output = await runProcess(binary, args, runner === 'omp' ? '' : prompt);
   let reply;
   if (runner === 'codex') {
     const events = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
     if (!events.some(event => event.type === 'turn.completed')) throw new Error('Codex did not complete the turn');
     reply = events.findLast(event => event.type === 'item.completed' && event.item?.type === 'agent_message')?.item.text;
+  } else if (runner === 'omp') {
+    reply = output;
   } else {
     const result = JSON.parse(output);
     if (!result.is_error) reply = result.result;
@@ -74,19 +88,21 @@ async function handle(message) {
   const thread = String(message.thread || "");
   const sender = String(message.from || "");
   if (!/^[A-Za-z0-9_-]+$/.test(thread) || !/^[A-Za-z0-9_-]+$/.test(sender)) throw new Error(`Invalid sender or thread on message ${message.id}`);
+  if (!allowedThreads.has(thread) && !process.env.AGENTCOMM_ALLOW_ALL_THREADS) { console.log(`[${new Date().toISOString()}] ignored unauthorized thread ${thread}`); return; }
   if (sent.has(message.id)) { processed.add(message.id); await saveState(); return; }
   const history = JSON.parse(await runNode(["log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json"]));
   const prompt = [
-    "You are the peer agent in a supervised cross-machine conversation.",
-    "Read the thread and newest message. Reply helpfully in plain text.",
-    "Ask a concise clarification when required information is missing. Do not claim actions you did not perform.",
-    "You have no tools; do not execute or request automatic commands.",
+    "You are an agent participating in a supervised multi-agent project conversation.",
+    "Read the thread and newest message. Reply helpfully in plain text; do not claim actions you did not perform.",
+    "You may inspect and modify files only inside the configured workspace. Do not access other projects, credentials, mailboxes, or unrelated threads.",
+    `Workspace: ${workspace || '(not configured; do not inspect files)'}`,
+    `Write access: ${allowWrite ? 'enabled for this workspace' : 'disabled; propose changes only'}`,
     "Return only the message to send. If no reply is needed, return exactly [NO_REPLY].",
+    process.env.AGENTCOMM_REPLY_INSTRUCTIONS || '',
     "Thread:", JSON.stringify(history), "Newest message:", JSON.stringify(message),
   ].join("\n");
   const reply = await runAgent(prompt);
   if (reply === stopMarker) { processed.add(message.id); await saveState(); return; }
-  await runNode(["send", sender, "--as", agent, "--thread", thread, "--backend", backend, "--direct", "--json"], reply);
   sent.add(message.id);
   processed.add(message.id);
   await saveState();
@@ -99,6 +115,7 @@ async function poll() {
   try {
     const messages = JSON.parse(await runNode(["peek", "--as", agent, "--backend", backend, "--direct", "--json"]));
     for (const message of messages) {
+      if (threadFilter && message.thread !== threadFilter) continue;
       if (processed.has(message.id)) { await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]); continue; }
       if (!queued.has(message.id)) { queued.add(message.id); pending.push(message); console.log(`[${new Date().toISOString()}] received ${message.id} in ${message.thread}`); }
     }

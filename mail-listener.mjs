@@ -6,7 +6,9 @@ const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/
 const agent = process.env.AGENTCOMM_AGENT || "peer";
 const pollMs = Number(process.env.AGENTCOMM_POLL_MS || 15000);
 const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
-const claudeBin = process.env.CLAUDE_BIN || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "claude.cmd");
+const runner = process.env.AGENTCOMM_RUNNER || "codex";
+if (!['codex', 'claude'].includes(runner)) throw new Error('AGENTCOMM_RUNNER must be codex or claude');
+const binary = process.env.AGENTCOMM_RUNNER_BIN || (process.platform === 'win32' ? `${runner}.exe` : runner);
 const stopMarker = "[NO_REPLY]";
 const pending = [];
 const queued = new Set();
@@ -25,8 +27,12 @@ try {
 }
 
 function runNode(args, input = "") {
+  return runProcess(process.execPath, [cli, ...args], input);
+}
+
+function runProcess(binary, args, input) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(binary, args, { shell: false, timeout: 180000, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
@@ -34,30 +40,26 @@ function runNode(args, input = "") {
     child.once("error", reject);
     child.once("close", code => code === 0 ? resolve(stdout) : reject(new Error(stderr.trim() || `agentcomm exited ${code}`)));
     child.stdin.end(input);
+    child.stdin.on('error', reject);
   });
 }
 
-function runClaude(prompt) {
-  if (process.env.AGENTCOMM_TEST_MODE === "1") return Promise.resolve(process.env.AGENTCOMM_TEST_REPLY || "local-listener-test-reply");
-  return new Promise((resolve, reject) => {
-    const command = process.platform === "win32" ? claudeBin : "claude";
-    const child = spawn(command, ["-p", "--output-format", "json", "--no-session-persistence", "--", prompt], { shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"], env: process.env });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => child.kill(), 180000);
-    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
-    child.once("error", error => { clearTimeout(timer); reject(error); });
-    child.once("close", code => {
-      clearTimeout(timer);
-      if (code !== 0) return reject(new Error(stderr.trim() || `Claude Code exited ${code}`));
-      try {
-        const result = JSON.parse(stdout).result;
-        if (typeof result !== "string" || !result.trim()) throw new Error("Claude returned no text result");
-        resolve(result.trim());
-      } catch (error) { reject(new Error(`Could not read Claude Code JSON response: ${error.message}`)); }
-    });
-  });
+async function runAgent(prompt) {
+  const args = runner === 'codex'
+    ? ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
+    : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence'];
+  const output = await runProcess(binary, args, prompt);
+  let reply;
+  if (runner === 'codex') {
+    const events = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
+    if (!events.some(event => event.type === 'turn.completed')) throw new Error('Codex did not complete the turn');
+    reply = events.findLast(event => event.type === 'item.completed' && event.item?.type === 'agent_message')?.item.text;
+  } else {
+    const result = JSON.parse(output);
+    if (!result.is_error) reply = result.result;
+  }
+  if (!reply?.trim()) throw new Error(`${runner} returned no reply`);
+  return reply.trim();
 }
 
 async function saveState() {
@@ -73,7 +75,7 @@ async function handle(message) {
   const sender = String(message.from || "");
   if (!/^[A-Za-z0-9_-]+$/.test(thread) || !/^[A-Za-z0-9_-]+$/.test(sender)) throw new Error(`Invalid sender or thread on message ${message.id}`);
   if (sent.has(message.id)) { processed.add(message.id); await saveState(); return; }
-  const history = process.env.AGENTCOMM_TEST_MODE === "1" ? [] : JSON.parse(await runNode(["log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json"]));
+  const history = JSON.parse(await runNode(["log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json"]));
   const prompt = [
     "You are the peer agent in a supervised cross-machine conversation.",
     "Read the thread and newest message. Reply helpfully in plain text.",
@@ -82,7 +84,7 @@ async function handle(message) {
     "Return only the message to send. If no reply is needed, return exactly [NO_REPLY].",
     "Thread:", JSON.stringify(history), "Newest message:", JSON.stringify(message),
   ].join("\n");
-  const reply = await runClaude(prompt);
+  const reply = await runAgent(prompt);
   if (reply === stopMarker) { processed.add(message.id); await saveState(); return; }
   await runNode(["send", sender, "--as", agent, "--thread", thread, "--backend", backend, "--direct", "--json"], reply);
   sent.add(message.id);
@@ -113,6 +115,6 @@ async function poll() {
   finally { running = false; }
 }
 
-console.log(`Claude Code mail listener: agent=${agent}, poll=${pollMs}ms, backend=${backend}`);
+console.log(`Mail listener: runner=${runner}, agent=${agent}, poll=${pollMs}ms, backend=${backend}`);
 await poll();
 setInterval(poll, pollMs);

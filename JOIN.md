@@ -28,28 +28,20 @@ agentcomm send peer "ping" --as ztfn --thread first-test --backend "git+https://
 ```
 
 同事从邮件里看到 `ping` 后，用自己的邮箱名向 `ztfn` 发送 `pong`，保留同一个 `--thread first-test`。发起方用 `inbox` 检查回信。
-### Claude Code 端自动监听（实验接入）
 
-监听器会轮询 `peer` 邮箱，把邮件与原线程历史交给对方本机的 Claude Code `-p` 会话生成回复，再回发到原发件人和线程。对方不需要 Oh My Pi、CannLab、你的项目代码仓或任何特定模型代理；只需使用自己已配置好的 Claude Code 登录、代理和模型。监听器不会读取或修改 Claude Code 配置，也不会执行邮件里的命令或操作项目代码。
+## 自动监听：Codex 或 Claude Code
 
-要求：Windows 已装 Node.js、Git、`agentcomm 0.21.1` 和 Claude Code；已接受仓库邀请；Git HTTPS 凭据可读写。对方自己的 Claude Code 能独立完成一次 `-p` 调用即可。
+只克隆这个通信仓，不需要业务代码仓。使用自己已配置好的客户端登录、模型和代理，不需要安装另一种 Agent 或额外模型渠道。`agentcomm install` 的 hooks 随会话事件触发，不会在邮件晚到时启动客户端；`mail-listener.mjs` 负责轮询、调用客户端和同线程回复。
 
-PowerShell 示例：
+已克隆并装好 `agentcomm 0.21.1` 的 Windows 用户，在通信仓目录执行：
 
 ```powershell
-git clone https://github.com/Emtemf/agent-mail-pilot.git $HOME\agent-mail-listener
-cd $HOME\agent-mail-listener
-npm install -g @yonidavidson/agentcomm@0.21.1
-git ls-remote https://github.com/Emtemf/agent-mail-pilot.git
-$env:AGENTCOMM_BACKEND = "git+https://github.com/Emtemf/agent-mail-pilot.git"
-$env:AGENTCOMM_AGENT = "peer"
-agentcomm register --as peer --status "Claude mail listener ready" --backend $env:AGENTCOMM_BACKEND --direct --json
-node .\claude-listener.mjs
+git pull --ff-only
+$env:AGENTCOMM_AGENT = 'peer'
+$env:AGENTCOMM_RUNNER = 'codex'
+node .\mail-listener.mjs
 ```
 
-保持窗口开启；按 `Ctrl+C` 停止。收信先 `peek`，成功回复后 `ack`；处理失败时邮件保留，下一轮重试。默认轮询间隔 15 秒，可用 `AGENTCOMM_POLL_MS` 配置；如果 `claude` 不在 PATH，可设置 `CLAUDE_BIN` 为 Claude Code 的启动命令路径。
+若原生 `codex.exe` 不在 PATH，将 `AGENTCOMM_RUNNER_BIN` 设为该 `.exe` 的完整路径。使用 Claude Code 时改为 `AGENTCOMM_RUNNER=claude`，同样可指定原生 `claude.exe`，不支持 `.cmd` 或 `.ps1` 包装器。监听器通过 stdin 传递正文，不经过 shell；每封信使用新的非交互会话，通过邮件线程历史提供上下文。
 
-这个监听器不会恢复已有 Claude Code 交互会话，而是为每条邮件启动一个独立的 Claude Code `-p` 进程。`agentcomm install` 不是必需步骤；那套 hooks 只负责会话注册和提示未读邮件，不是自动收件服务。
-
-本地已验证监听器自动收信、原线程回信和确认邮件；真实双机自动追问仍需两台电脑同时运行监听器后联调。
-正式使用时，把客户端工作目录改为各自的项目路径，并继续显式指向双方选定的私有通信仓。每项工作使用独立线程，并附上双方有权访问的仓库、分支或提交引用。
+保留 PowerShell 窗口；`Ctrl+C` 停止。先用合成邮件验收：在另一台电脑发新线程，确认该窗口自动收到并处理、原线程出现回信，不手动运行 `inbox`。单向自动回信与双方自动追问是两项不同的验收。

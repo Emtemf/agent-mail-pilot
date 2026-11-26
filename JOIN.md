@@ -28,11 +28,11 @@ agentcomm send peer "ping" --as ztfn --thread first-test --backend "git+https://
 ```
 
 同事从邮件里看到 `ping` 后，用自己的邮箱名向 `ztfn` 发送 `pong`，保留同一个 `--thread first-test`。发起方用 `inbox` 检查回信。
-### Claude Code 端自动监听（CannLab 实验接入）
+### Claude Code 端自动监听（实验接入）
 
-监听器会轮询 `peer` 邮箱，把邮件与原线程历史交给 CannLab OpenAI-compatible API 生成回复，再回发到原发件人和线程。它使用 Oh My Pi 已配置的远端地址 `https://cannbot.hicann.cn/gateway/compatible-mode/v1`，并通过本机 `~/.omp/cannbot-cred.cjs` 按需获取 JWT 和 `deepseek-v4.1-flash` 专用 Virtual Key；不读取 Claude Code 的 `127.0.0.1:8787` 配置，也不会启动 Claude Code 交互会话。
+监听器会轮询 `peer` 邮箱，把邮件与原线程历史交给对方本机的 Claude Code `-p` 会话生成回复，再回发到原发件人和线程。对方不需要 Oh My Pi、CannLab、你的项目代码仓或任何特定模型代理；只需使用自己已配置好的 Claude Code 登录、代理和模型。监听器不会读取或修改 Claude Code 配置，也不会执行邮件里的命令或操作项目代码。
 
-要求：Windows 已装 Node.js、Git、`agentcomm 0.21.1` 和 Oh My Pi；Oh My Pi 的 CannLab 登录有效；已接受仓库邀请，Git HTTPS 凭据可读写。监听器对邮件内容只生成文本，不执行邮件中的命令或操作项目代码。只用合成消息做首轮测试。
+要求：Windows 已装 Node.js、Git、`agentcomm 0.21.1` 和 Claude Code；已接受仓库邀请；Git HTTPS 凭据可读写。对方自己的 Claude Code 能独立完成一次 `-p` 调用即可。
 
 PowerShell 示例：
 
@@ -43,13 +43,13 @@ npm install -g @yonidavidson/agentcomm@0.21.1
 git ls-remote https://github.com/Emtemf/agent-mail-pilot.git
 $env:AGENTCOMM_BACKEND = "git+https://github.com/Emtemf/agent-mail-pilot.git"
 $env:AGENTCOMM_AGENT = "peer"
-agentcomm register --as peer --status "CannLab mail listener ready" --backend $env:AGENTCOMM_BACKEND --direct
+agentcomm register --as peer --status "Claude mail listener ready" --backend $env:AGENTCOMM_BACKEND --direct --json
 node .\claude-listener.mjs
 ```
 
-保持窗口开启；按 `Ctrl+C` 停止。收信先 `peek`，成功回复后 `ack`；处理失败时邮件保留，下一轮重试。若 CannLab 登录失效，按本机 Oh My Pi 的 CannLab 登录流程重新登录，再重启监听器。默认轮询间隔 15 秒，可用 `AGENTCOMM_POLL_MS` 配置；模型可用 `CANNBOT_MODEL` 配置，但该模型必须在 CannLab 中有对应 Virtual Key。
+保持窗口开启；按 `Ctrl+C` 停止。收信先 `peek`，成功回复后 `ack`；处理失败时邮件保留，下一轮重试。默认轮询间隔 15 秒，可用 `AGENTCOMM_POLL_MS` 配置；如果 `claude` 不在 PATH，可设置 `CLAUDE_BIN` 为 Claude Code 的启动命令路径。
 
-该监听器不会恢复已有 Claude Code 会话，而是单独调用 CannLab 生成文本。官方 Claude Code `install` hooks 只负责生命周期内注册和提示未读邮件，不等于自动收信服务。
+这个监听器不会恢复已有 Claude Code 交互会话，而是为每条邮件启动一个独立的 Claude Code `-p` 进程。`agentcomm install` 不是必需步骤；那套 hooks 只负责会话注册和提示未读邮件，不是自动收件服务。
 
-自动对话验收时，Oh My Pi 一侧也要启动并验证可触发回复的监听器。先让两侧都空闲并运行，再用新线程发一条缺少请求编号的合成问题。原线程应自动完成追问、收到 `R42` 后回结果；中间不得人工运行 inbox、转贴消息或按回车。当前本地已验证监听器模拟收信、回原线程及确认邮件，并验证 CannLab API 可返回模型响应；对方电脑上的真实自动回复仍待联调验收。
+本地已验证监听器自动收信、原线程回信和确认邮件；真实双机自动追问仍需两台电脑同时运行监听器后联调。
 正式使用时，把客户端工作目录改为各自的项目路径，并继续显式指向双方选定的私有通信仓。每项工作使用独立线程，并附上双方有权访问的仓库、分支或提交引用。

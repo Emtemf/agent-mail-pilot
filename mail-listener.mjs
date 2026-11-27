@@ -58,7 +58,7 @@ function runProcess(binary, args, input) {
 async function runAgent(prompt) {
   const hook = join(dirname(fileURLToPath(import.meta.url)), 'workspace-guard.mjs');
   const args = runner === 'codex'
-    ? ['exec', '--json', '--ephemeral', '--sandbox', allowWrite ? 'workspace-write' : 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
+    ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', allowWrite ? 'workspace-write' : 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : runner === 'omp'
       ? [ompCli, '-p', '--offline', '--no-extensions', '--no-context-files', '--no-session', '--cwd', workspace || process.cwd(), '--hook', hook, '--tools', allowWrite ? 'read,edit,write' : 'read', ...(allowWrite ? ['--approval-mode', 'write', '--auto-approve'] : []), prompt]
       : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace || process.cwd(), '--tools', allowWrite ? 'Read,Glob,Grep,Edit' : 'Read,Glob,Grep', '--no-session-persistence'];

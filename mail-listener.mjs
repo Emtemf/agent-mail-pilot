@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
 const agent = process.env.AGENTCOMM_AGENT || "peer";
@@ -55,11 +56,12 @@ function runProcess(binary, args, input) {
 }
 
 async function runAgent(prompt) {
+  const hook = join(dirname(fileURLToPath(import.meta.url)), 'workspace-guard.mjs');
   const args = runner === 'codex'
-    ? ['exec', '--json', '--ephemeral', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
+    ? ['exec', '--json', '--ephemeral', '--sandbox', allowWrite ? 'workspace-write' : 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : runner === 'omp'
-      ? [ompCli, '-p', '--offline', '--no-tools', '--no-extensions', '--no-context-files', '--no-session', prompt]
-      : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence'];
+      ? [ompCli, '-p', '--offline', '--no-extensions', '--no-context-files', '--no-session', '--cwd', workspace || process.cwd(), '--hook', hook, '--tools', allowWrite ? 'read,edit,write' : 'read', ...(allowWrite ? ['--approval-mode', 'write', '--auto-approve'] : []), prompt]
+      : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace || process.cwd(), '--tools', allowWrite ? 'Read,Glob,Grep,Edit' : 'Read,Glob,Grep', '--no-session-persistence'];
   const output = await runProcess(binary, args, runner === 'omp' ? '' : prompt);
   let reply;
   if (runner === 'codex') {
@@ -103,6 +105,7 @@ async function handle(message) {
   ].join("\n");
   const reply = await runAgent(prompt);
   if (reply === stopMarker) { processed.add(message.id); await saveState(); return; }
+  await runNode(["send", sender, "--as", agent, "--thread", thread, "--backend", backend, "--direct", "--json"], reply);
   sent.add(message.id);
   processed.add(message.id);
   await saveState();

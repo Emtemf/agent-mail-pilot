@@ -61,7 +61,7 @@ async function runAgent(prompt) {
     ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', allowWrite ? 'workspace-write' : 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : runner === 'omp'
       ? [ompCli, '-p', '--offline', '--no-extensions', '--no-context-files', '--no-session', '--cwd', workspace || process.cwd(), '--hook', hook, '--tools', allowWrite ? 'read,edit,write' : 'read', ...(allowWrite ? ['--approval-mode', 'write', '--auto-approve'] : []), prompt]
-      : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', ...(process.env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', process.env.AGENTCOMM_CLAUDE_SETTINGS] : []), '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace || process.cwd(), '--tools', allowWrite ? 'Read,Glob,Grep,Edit,Write' : 'Read,Glob,Grep', '--no-session-persistence'];
+      : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', ...(process.env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', process.env.AGENTCOMM_CLAUDE_SETTINGS] : []), ...(process.env.AGENTCOMM_CLAUDE_MODEL ? ['--model', process.env.AGENTCOMM_CLAUDE_MODEL] : []), '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace || process.cwd(), '--tools', allowWrite ? 'Read,Glob,Grep,Edit,Write' : 'Read,Glob,Grep', '--no-session-persistence'];
   const output = await runProcess(binary, args, runner === 'omp' ? '' : prompt);
   let reply;
   if (runner === 'codex') {

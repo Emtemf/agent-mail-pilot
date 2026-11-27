@@ -1,4 +1,11 @@
-# 多 Agent 邮件协作接入指南
+# 多 Agent 项目协作接入指南
+
+## Codex CLI 接入
+
+## Claude Code 接入
+
+设置 `AGENTCOMM_RUNNER=claude`。监听器仅暴露 `Read/Glob/Grep`（只读）或 `Read/Glob/Grep/Edit/Write`（写模式），并将配置工作区加入 Claude 的允许目录。Claude 使用本机 `~/.claude/settings.json` 的认证和模型配置；若需要指定额外设置文件，可设置 `AGENTCOMM_CLAUDE_SETTINGS`。模型服务必须与本机 Claude Code 兼容。
+
 
 ## 防串线规则（多人协作必读）
 
@@ -48,9 +55,9 @@ node .\mail-listener.mjs
 
 消息正文适合传递问题、日志片段、代码片段、决策和追问；完整代码改动仍通过项目 Git 仓库的分支和 commit 交付。任务消息至少写明项目、基线 commit、目标和限制；结果消息写明 commit、改动文件、测试结果和风险。直接传信息不要求对方先改代码。
 
-默认只读。Oh My Pi（'AGENTCOMM_RUNNER=omp'）通过 'workspace-guard.mjs' hook 限制工具：只读模式下仅允许 'read'；写模式允许 'read/edit/write'，且所有路径必须位于 'AGENTCOMM_WORKSPACE' 内，禁止绝对路径、盘符外路径、URI、父目录穿越和无法解析的符号链接。
+默认只读。Oh My Pi（`AGENTCOMM_RUNNER=omp`）通过 `workspace-guard.mjs` hook 限制工具：只读模式下仅允许 `read`；写模式允许 `read/edit/write`，且所有路径必须位于 `AGENTCOMM_WORKSPACE` 内，禁止绝对路径、盘符外路径、URI、父目录穿越和无法解析的符号链接。
 
-项目操作必须先用本地临时项目验证 runner 的路径隔离，再用于真实项目。已验证的 OMP 行为：只读模式下写文件和工作区外读取都被 hook 拦截；写模式可在工作区内创建文件，'..' 越界与工作区外路径均被拒绝。监听器不会仅凭消息获得另一台电脑的文件访问权。
+项目操作必须先用本地临时项目验证 runner 的路径隔离，再用于真实项目。已验证的 OMP 行为：只读模式下写文件和工作区外读取都被 hook 拦截；写模式可在工作区内创建文件，`..` 越界与工作区外路径均被拒绝。监听器不会仅凭消息获得另一台电脑的文件访问权。
 
 ## 线程约定
 

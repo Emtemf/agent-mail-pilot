@@ -38,6 +38,36 @@ node .\mail-listener.mjs
 
 每位参与者都需要：Node.js、`@yonidavidson/agentcomm`、本机对应的 Agent CLI、GitHub 私有仓访问权限，以及自己的网络/代理配置。每个人各自设置 `AGENTCOMM_AGENT`、`AGENTCOMM_RUNNER`、允许线程和工作区；不要共用账户或把密钥写进共享仓库。
 
+
+### Windows OMP 启动注意事项
+
+OMP listener 使用的 OMP CLI 与 native 包版本必须一致。若 CLI 是 `19.1.1`，使用同版本的 native 包；若 CLI 是 `19.2.1`，必须安装 `@oh-my-pi/pi-natives-win32-x64@19.2.1`。版本错配会在启动时报告 `pi_natives ... reports ... not the ... loader expects`。
+
+Git 后端必须保留 Git Credential Manager；不要用自定义 `GIT_CONFIG_SYSTEM` 覆盖整个 Git system config，否则会丢失 GitHub 认证。只设置网络相关变量：
+
+```powershell
+$env:GIT_SSL_BACKEND = 'openssl'
+$env:http_proxy = 'http://127.0.0.1:7890'
+$env:https_proxy = 'http://127.0.0.1:7890'
+```
+
+启动前清除测试遗留的配置覆盖：
+
+```powershell
+Remove-Item Env:GIT_CONFIG_COUNT,Env:GIT_CONFIG_KEY_0,Env:GIT_CONFIG_VALUE_0,Env:GIT_CONFIG_KEY_1,Env:GIT_CONFIG_VALUE_1,Env:GIT_CONFIG_KEY_2,Env:GIT_CONFIG_VALUE_2 -ErrorAction SilentlyContinue
+```
+
+OMP 端必须显式固定自己的邮箱，不能依赖继承环境：
+
+```powershell
+$env:AGENTCOMM_AGENT = 'ztfn'
+$env:AGENTCOMM_RUNNER = 'omp'
+$env:AGENTCOMM_ALLOWED_THREADS = 'project-task-20261128'
+$env:AGENTCOMM_WORKSPACE = 'C:\path\to\project'
+$env:AGENTCOMM_ALLOW_WRITE = '0'
+```
+
+发送测试消息时始终显式使用 `--as ztfn`；发送后核验 JSON 的 `from`、`to`、`thread`。
 停止监听器：在运行它的终端按 `Ctrl+C`。再次运行上面的启动示例即可恢复。消息可能延迟到下一次启动；要求立即自动回复时，双方都必须保持各自监听器运行且网络可访问。
 
 这只是点对点消息送达与唤醒，不是任务调度器。对端 Agent 能否执行任务取决于其本地工具、权限和配置；没有对端电脑所有者的授权与在线运行，不能远程替对方安装或启动监听器。

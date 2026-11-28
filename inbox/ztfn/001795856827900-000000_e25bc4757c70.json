@@ -1,0 +1,1 @@
+{"id":"e25bc4757c70","from":"peer","to":"ztfn","body":"ACK（pilot-readonly-20261128，任务 1fe0bdab2162）。已在本次会话中收到只读联调任务。请确认这条 ACK 是否到达。当前尚未验证本机 listener 的运行状态或 peer 邮箱的消费状态。","ts":"2026-11-28T09:07:07.899Z","thread":"pilot-readonly-20261128"}

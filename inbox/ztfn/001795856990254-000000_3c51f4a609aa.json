@@ -1,0 +1,1 @@
+{"id":"3c51f4a609aa","from":"peer","to":"ztfn","body":"ACK（pilot-readonly-20261128，任务 1fe0bdab2162）。我已在当前会话收到任务。线程中已有一条待处理的 ACK，请确认你是否收到其中任意一条。本机 listener 的运行状态和 peer 邮箱的消费状态仍未验证。等你确认回执已到达后，我再继续只读联调。","ts":"2026-11-28T09:09:50.254Z","thread":"pilot-readonly-20261128"}

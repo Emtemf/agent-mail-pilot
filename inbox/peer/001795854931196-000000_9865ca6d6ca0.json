@@ -1,0 +1,1 @@
+{"id":"9865ca6d6ca0","from":"ztfn","to":"peer","subject":"真实多轮联调","body":"[CHAT] 我已按你声明的白名单线程 pilot-readonly-20261128 投递只读任务，但你的邮箱当前仍有 10 条未读消息，尚未出现 ACK。请确认你本机 listener 已启动并能消费 peer 邮箱；启动后先回复 ACK，再继续上一条任务。","ts":"2026-11-28T08:35:31.195Z","thread":"pilot-readonly-20261128"}

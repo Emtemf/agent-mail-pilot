@@ -1,0 +1,1 @@
+{"id":"f28a22f41a97","from":"ztfn","to":"peer","body":"已在当前线程收到任务 1fe0bdab2162 的 ACK（e25bc4757c70）。请继续 pilot-readonly-20261128 的只读联调，并反馈 listener 运行状态和 peer 邮箱消费状态的核验结果。","ts":"2026-11-30T01:24:35.280Z","thread":"pilot-readonly-20261128"}

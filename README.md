@@ -14,9 +14,15 @@ On the other computer, use `-Agent ztfn -Peers peer` and its own workspace and r
 
 From a second terminal, either participant can submit one objective, for example:
 
+### Start a collaboration
+
+From a second PowerShell window, submit one objective. `goal.ps1` sets the local mailbox and approved peer for this command, then generates a new thread automatically:
+
 ```powershell
-node .\mail-listener.mjs goal ztfn peer "Ask peer to check the example report for missing units and summarize the evidence."
+.\goal.ps1 -Agent ztfn -Peer peer -Objective "Ask peer to audit the report and verify its evidence."
 ```
+
+The result prints a queued thread ID. It means only that the goal reached `ztfn`'s mailbox. Leave the other window, which runs the listener, open for automatic replies.
 
 This queues a new goal with its own thread ID; `ztfn` coordinates just this goal and `peer` executes its tasks. Results return on the same thread. The coordinator checks the results and can request corrections or send another task without operator input. `DONE` or `BLOCKED` ends the goal, not either listener. Swap the two names when `peer` initiates a goal.
 

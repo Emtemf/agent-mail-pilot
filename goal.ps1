@@ -13,6 +13,9 @@ if ($Proxy) {
   $env:https_proxy = $Proxy
   $env:GIT_SSL_BACKEND = 'openssl'
 }
+$env:AGENTCOMM_AGENT = $Agent
+$env:AGENTCOMM_ALLOWED_PEERS = $Peer
+$env:AGENTCOMM_NO_AUTO_HOOKS = '1'
 $listener = Join-Path $PSScriptRoot 'mail-listener.mjs'
 & node $listener goal $Agent $Peer $Objective
 if ($LASTEXITCODE -ne 0) { throw 'Goal submission failed.' }

@@ -5,8 +5,11 @@ import { fileURLToPath } from "node:url";
 
 const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
 const agent = process.env.AGENTCOMM_AGENT || "peer";
-const pollMs = Number(process.env.AGENTCOMM_POLL_MS || 15000);
-const runnerTimeoutMs = Number(process.env.AGENTCOMM_RUNNER_TIMEOUT_MS || 1800000);
+const pollMs = readDuration("AGENTCOMM_POLL_MS", 15_000);
+const runnerTimeoutMs = readDuration("AGENTCOMM_RUNNER_TIMEOUT_MS", 1_800_000);
+const mailTimeoutMs = readDuration("AGENTCOMM_MAIL_TIMEOUT_MS", 180_000);
+const statusMs = readDuration("AGENTCOMM_STATUS_MS", 30_000);
+const quietMs = readDuration("AGENTCOMM_QUIET_MS", 90_000);
 const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
 const runner = process.env.AGENTCOMM_RUNNER || "codex";
 if (!['codex', 'claude', 'omp'].includes(runner)) throw new Error('AGENTCOMM_RUNNER must be codex, claude or omp');
@@ -27,9 +30,9 @@ const processed = new Set();
 const sent = new Set();
 const stateFile = process.env.AGENTCOMM_STATE_FILE || join(homedir(), ".agentcomm", `${agent}-claude-listener.json`);
 let running = false;
+let activeProcess;
+let lastInboxCheck;
 
-if (!Number.isInteger(pollMs) || pollMs < 1000) throw new Error("AGENTCOMM_POLL_MS must be an integer of at least 1000");
-if (!Number.isInteger(runnerTimeoutMs) || runnerTimeoutMs < 1000) throw new Error("AGENTCOMM_RUNNER_TIMEOUT_MS must be an integer of at least 1000");
 try {
   const state = JSON.parse(await (await import("node:fs/promises")).readFile(stateFile, "utf8"));
   for (const id of state.processed || []) processed.add(id);
@@ -38,33 +41,83 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 
-function runNode(args, input = "") {
-  return runProcess(process.execPath, [cli, ...args], input);
+function readDuration(name, fallback) {
+  const value = Number(process.env[name] || fallback);
+  if (!Number.isInteger(value) || value < 1000 || value > 2_147_483_647) {
+    throw new Error(`${name} must be an integer from 1000 to 2147483647 milliseconds`);
+  }
+  return value;
 }
-function runProcess(binary, args, input) {
+
+function reportStatus() {
+  const now = performance.now();
+  let status;
+  if (activeProcess) {
+    const { phase, message, pid, startedAt, lastOutput, outputAt, timeoutMs, timedOut } = activeProcess;
+    const silentMs = Math.floor(now - (outputAt ?? startedAt));
+    status = {
+      phase, messageId: message?.id, thread: message?.thread, pid,
+      state: timedOut ? "terminating" : silentMs >= quietMs ? "quiet" : lastOutput ? "output-seen" : "waiting",
+      elapsedMs: Math.floor(now - startedAt), silentMs, lastOutput: lastOutput ?? null, timeoutMs,
+    };
+  } else {
+    status = {
+      phase: running ? "between-stages" : "idle",
+      queued: pending.length,
+      lastInboxCheckAgeMs: lastInboxCheck === undefined ? null : Math.floor(now - lastInboxCheck),
+    };
+  }
+  console.log(`[${new Date().toISOString()}] status ${JSON.stringify(status)}`);
+}
+
+function runNode(args, message, input = "") {
+  return runProcess(process.execPath, [cli, ...args], input, args[0], mailTimeoutMs, message);
+}
+
+function runProcess(binary, args, input, phase, timeoutMs, message) {
   return new Promise((resolve, reject) => {
-    const options = { shell: false, timeout: runnerTimeoutMs, stdio: ["pipe", "pipe", "pipe"] };
-    if (workspace) options.cwd = workspace;
-    const child = spawn(binary, args, options);
+    const child = spawn(binary, args, { cwd: workspace, stdio: ["pipe", "pipe", "pipe"] });
+    const progress = { phase, message, pid: child.pid, startedAt: performance.now(), timeoutMs };
+    activeProcess = progress;
+    if (message) reportStatus();
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
-    child.once("error", reject);
-    child.once("close", code => code === 0 ? resolve(stdout) : reject(new Error(stderr.trim() || `agentcomm exited ${code}`)));
+    let processError;
+    function recordOutput(stream) {
+      progress.lastOutput = stream;
+      progress.outputAt = performance.now();
+    }
+    child.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; recordOutput("stdout"); });
+    child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; recordOutput("stderr"); });
+    const deadline = setTimeout(() => {
+      progress.timedOut = true;
+      reportStatus();
+      child.kill("SIGKILL");
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    }, timeoutMs);
+    child.once("error", error => { processError = error; });
+    child.stdin.on("error", error => { processError ??= error; });
+    child.once("close", (code, signal) => {
+      clearTimeout(deadline);
+      activeProcess = undefined;
+      if (progress.timedOut) reject(new Error(`${phase} timed out after ${timeoutMs}ms`));
+      else if (code !== 0 || processError) reject(new Error(`${phase} failed: ${stderr.trim() || processError?.message || `exit ${signal ?? code}`}`));
+      else resolve(stdout);
+    });
     child.stdin.end(input);
-    child.stdin.on('error', reject);
   });
 }
 
-async function runAgent(prompt) {
+async function runAgent(prompt, message) {
   const hook = join(dirname(fileURLToPath(import.meta.url)), 'workspace-guard.mjs');
   const args = runner === 'codex'
     ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', allowWrite ? 'workspace-write' : 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : runner === 'omp'
       ? [ompCli, '-p', '--offline', '--no-extensions', '--no-context-files', '--no-session', '--cwd', workspace || process.cwd(), '--hook', hook, '--tools', allowWrite ? 'read,edit,write' : 'read', ...(allowWrite ? ['--approval-mode', 'write', '--auto-approve'] : []), prompt]
       : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', ...(process.env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', process.env.AGENTCOMM_CLAUDE_SETTINGS] : []), ...(process.env.AGENTCOMM_CLAUDE_MODEL ? ['--model', process.env.AGENTCOMM_CLAUDE_MODEL] : []), '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace || process.cwd(), '--tools', allowWrite ? 'Read,Glob,Grep,Edit,Write' : 'Read,Glob,Grep', '--no-session-persistence'];
-  const output = await runProcess(binary, args, runner === 'omp' ? '' : prompt);
+  const output = await runProcess(binary, args, runner === 'omp' ? '' : prompt, "runner", runnerTimeoutMs, message);
   let reply;
   if (runner === 'codex') {
     const events = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
@@ -94,7 +147,7 @@ async function handle(message) {
   if (!/^[A-Za-z0-9_-]+$/.test(thread) || !/^[A-Za-z0-9_-]+$/.test(sender)) throw new Error(`Invalid sender or thread on message ${message.id}`);
   if (!allowedThreads.has(thread) && !process.env.AGENTCOMM_ALLOW_ALL_THREADS) { console.log(`[${new Date().toISOString()}] ignored unauthorized thread ${thread}`); return; }
   if (sent.has(message.id)) { processed.add(message.id); await saveState(); return; }
-  const history = JSON.parse(await runNode(["log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json"]));
+  const history = JSON.parse(await runNode(["log", "--thread", thread, "--limit", "30", "--backend", backend, "--direct", "--json"], message));
   const prompt = [
     "You are an agent participating in a supervised multi-agent project conversation.",
     "Read the thread and newest message. Reply helpfully in plain text; do not claim actions you did not perform.",
@@ -105,9 +158,9 @@ async function handle(message) {
     process.env.AGENTCOMM_REPLY_INSTRUCTIONS || '',
     "Thread:", JSON.stringify(history), "Newest message:", JSON.stringify(message),
   ].join("\n");
-  const reply = await runAgent(prompt);
+  const reply = await runAgent(prompt, message);
   if (reply === stopMarker) { processed.add(message.id); await saveState(); return; }
-  await runNode(["send", sender, "--as", agent, "--thread", thread, "--backend", backend, "--direct", "--json"], reply);
+  await runNode(["send", sender, "--as", agent, "--thread", thread, "--backend", backend, "--direct", "--json"], message, reply);
   sent.add(message.id);
   processed.add(message.id);
   await saveState();
@@ -119,16 +172,17 @@ async function poll() {
   running = true;
   try {
     const messages = JSON.parse(await runNode(["peek", "--as", agent, "--backend", backend, "--direct", "--json"]));
+    lastInboxCheck = performance.now();
     for (const message of messages) {
       if (threadFilter && message.thread !== threadFilter) continue;
-      if (processed.has(message.id)) { await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]); continue; }
+      if (processed.has(message.id)) { await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"], message); continue; }
       if (!queued.has(message.id)) { queued.add(message.id); pending.push(message); console.log(`[${new Date().toISOString()}] received ${message.id} in ${message.thread}`); }
     }
     while (pending.length) {
       const message = pending[0];
       try {
         await handle(message);
-        await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"]);
+        await runNode(["ack", message.id, "--as", agent, "--backend", backend, "--direct"], message);
         pending.shift();
         queued.delete(message.id);
       } catch (error) { console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${error.message}`); break; }
@@ -138,5 +192,6 @@ async function poll() {
 }
 
 console.log(`Mail listener: runner=${runner}, agent=${agent}, poll=${pollMs}ms, backend=${backend}`);
+setInterval(reportStatus, statusMs).unref();
 await poll();
 setInterval(poll, pollMs);

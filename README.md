@@ -16,16 +16,23 @@ The script checks Node.js, GitHub access, installs `agentcomm@0.21.1`, configure
 
 ```powershell
 .\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Runner codex -Threads pilot-readonly-20261130 -Proxy http://127.0.0.1:7890 -Start
-
 ```
 
-Long tasks default to a 30-minute runner limit. Set a larger timeout in milliseconds before launching when needed; for example, two hours:
+### Long tasks and stalled jobs
+
+The listener logs its current phase and a status line every 30 seconds. `peek` checks the mailbox; `log`, `runner`, `send`, and `ack` load thread history, run the model, send the reply, and mark the incoming message read, respectively. Message phases include the thread and message ID; status lines do not contain model output.
+
+`quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure: some runners are silent while working. `output-seen` only means bytes were observed, not that the task made progress. `idle` means the listener is waiting for the next poll.
+
+Runner calls default to a 30-minute limit, separate from the 3-minute limit per mailbox command. To allow a two-hour runner call:
 
 ```powershell
 $env:AGENTCOMM_RUNNER_TIMEOUT_MS = '7200000'
 ```
 
-A timeout fails the current runner call; the listener keeps the message pending and retries rather than reporting it as complete.
+`AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, and `AGENTCOMM_MAIL_TIMEOUT_MS` override the status interval, quiet threshold, and mailbox limit in milliseconds. Re-launch the listener to apply changes.
+
+At the hard limit the listener terminates the current child and logs which phase timed out. An unfinished message remains pending for retry. A `replied to` log confirms a reply was sent, not that the requested work succeeded or that the peer read it.
 
 For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Claude use `-Runner claude`; for Oh My Pi use `-Runner omp` and provide the matching OMP CLI through `-RunnerBin`.
 

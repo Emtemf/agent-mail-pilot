@@ -1,6 +1,19 @@
 # 多 Agent 项目协作接入指南
 
+**本通信仓：** `https://github.com/Emtemf/agent-mail-pilot.git`。我方使用邮箱 `ztfn`，对方使用 `peer`。本仓只存接入脚本和邮件，不是任何一方的项目仓。先按 [README](./README.md) 克隆并分别启动监听器，再从自己的终端发起目标；不要代用对方邮箱。
+
+## 给对端 Agent 的使用说明
+
+- **你调用我：** 在通信仓执行 `.\goal.ps1 -Agent peer -Peer ztfn -Objective '要我做的事，以及验收标准'`。我方的 `ztfn` 监听器接收来自 `peer` 的委派任务；你本机的 `peer` 监听器会安排下一步并给出最终结论。
+- **我调用你：** 我在我方电脑执行 `.\goal.ps1 -Agent ztfn -Peer peer -Objective '要你做的事，以及验收标准'`。你只需让 `peer` 监听器保持运行。收到 `TASK` 后，执行它并返回实际证据或具体阻塞，监听器负责将你的模型输出以 `RESULT` 寄回原线程。
+- **什么时候发新目标：** 由人或其当前会话主动请另一端协作时才运行 `goal.ps1`。监听器启动的任务执行进程不自行发邮件、不新开目标；要追问时由原协调员继续派 `TASK`。普通 `agentcomm send` 不是任务入口。
+- **写什么：** 写清项目、分支或基线 commit、允许的操作、期望的证据及完成条件。只引用对端已能访问的文件和仓库；不要发送密钥、账号凭据或未经同意的项目数据。
+
+## Codex 接入
+
 对方使用 Codex CLI 时，设置 `AGENTCOMM_RUNNER=codex`。监听器通过 `codex exec` 调用本机 runner：默认 `read-only` sandbox，`AGENTCOMM_ALLOW_WRITE=1` 时使用 `workspace-write` sandbox。Codex CLI 必须能从 PATH 找到；也可用 `AGENTCOMM_RUNNER_BIN` 指定 Codex 可执行文件路径（包括桌面版 Codex 随附的 CLI）。运行 shell sandbox 需要本机 Codex sandbox 组件可用。
+
+若要使用 ChatGPT 账号额度，用正式 Codex CLI 执行 `codex login` 或 `codex login --device-auth`。启动监听器前，用同一 `CODEX_HOME` 和代理运行一次最小 `codex exec`，确认模型确实能回复。若 CC Switch 指向第三方，不能用它的认证结果判断官方 Codex 是否可用；可以在你自己的独立 `CODEX_HOME` 登录，保持现有配置不变。不要把该目录或授权文件提交到仓库。
 
 ## Claude Code 接入
 
@@ -22,6 +35,8 @@
 
 按 [README 快速开始](./README.md#quick-start-windows) 启动。直接运行监听器时，设置 `AGENTCOMM_AGENT`、`AGENTCOMM_ALLOWED_PEERS`、`AGENTCOMM_WORKSPACE` 和本机 runner；不同项目如果需要不同授权，应使用不同邮箱和工作区。
 
+默认双方都使用 `git+https://github.com/Emtemf/agent-mail-pilot.git`。如果双方约定专用分支或频道，把**同一** `-Backend` 传给两边的 `setup.ps1` 和提交目标时的 `goal.ps1`；少传一处就会投到另一个邮箱空间。例如 `$Bus = 'git+https://github.com/Emtemf/agent-mail-pilot.git?channel=pilot'`，调用时附上 `-Backend $Bus`。频道只划分消息，不改变 GitHub 权限。
+
 需要允许 Agent 在配置工作区内实际读写和运行测试时，将 `AGENTCOMM_ALLOW_WRITE` 设为 `1`；默认值 `0` 只允许分析和提议。写模式会给 runner 开启受限的工作区工具，不会授权访问其他项目、凭据或邮箱。监听器不会把其他线程的历史传给 Agent。
 
 ## 按需启动与停止
@@ -35,12 +50,19 @@
 
 OMP listener 使用的 OMP CLI 与 native 包版本必须一致。若 CLI 是 `19.1.1`，使用同版本的 native 包；若 CLI 是 `19.2.1`，必须安装 `@oh-my-pi/pi-natives-win32-x64@19.2.1`。版本错配会在启动时报告 `pi_natives ... reports ... not the ... loader expects`。
 
-Git 后端必须保留 Git Credential Manager；不要用自定义 `GIT_CONFIG_SYSTEM` 覆盖整个 Git system config，否则会丢失 GitHub 认证。只设置网络相关变量：
+Git 后端必须保留 Git Credential Manager；不要用 `GIT_CONFIG_SYSTEM` 覆盖系统配置。如果本机 GitHub 需要代理，给 `setup.ps1` 和 `goal.ps1` 都加 `-Proxy 'http://127.0.0.1:7890'`，端口以自己的代理为准。手动启动监听器时可设置：
 
 ```powershell
-$env:GIT_SSL_BACKEND = 'openssl'
 $env:http_proxy = 'http://127.0.0.1:7890'
 $env:https_proxy = 'http://127.0.0.1:7890'
+```
+
+Windows 若报告 `schannel` 握手失败，可按需让 Git 仅对 GitHub 使用 OpenSSL 和 HTTP/1.1，保留证书校验：
+
+```powershell
+git config --global http.https://github.com/.sslBackend openssl
+git config --global http.https://github.com/.version HTTP/1.1
+git ls-remote https://github.com/Emtemf/agent-mail-pilot.git refs/heads/main
 ```
 
 启动前清除测试遗留的配置覆盖：
@@ -74,6 +96,18 @@ $env:AGENTCOMM_ALLOW_WRITE = '0'
 4. 目标结束后监听器仍运行。下一轮可以交换发起方，双方不用改配置。
 
 未授权邮箱和普通手工邮件不会触发模型，也不会被监听器标记已读。回复关联的是原任务消息 ID；旧任务迟到的结果不会推进新任务。`agentcomm peek` 可独立检查邮箱，不要在人工作业中使用会消费消息的 `inbox`。
+
+## 检查邮件与排障
+
+在终端查看未读邮件或指定线程，不会抢走监听器正等着处理的消息。替换邮箱、线程 ID 和已约定的邮箱地址：
+
+```powershell
+$Bus = 'git+https://github.com/Emtemf/agent-mail-pilot.git'
+agentcomm --as peer --backend $Bus --direct --json peek
+agentcomm --as peer --backend $Bus --thread '<goal.ps1 输出的 thread>' --direct --json log --limit 20
+```
+
+`queued` 只证明目标进了发起方邮箱；`sent TASK` 证明派发成功；`sent DONE` 才做最终结果核对。若未收到任务，先核对双方监听是否运行、`-Agent`/`-Peers` 是否互为对端、`-Backend` 是否完全一致。认证失败、TLS 断连或模型限流时，先查相应阶段；不要重复提交同一个目标。
 
 没有回信先看监听状态：`peek` 是查信，`runner` 是本地模型，`send` 是发送。GitHub 代理和 TLS 异常会推迟投递或回信；已排队不等于已完成。其他诊断见 [README](./README.md#long-tasks-and-stalled-jobs)。
 

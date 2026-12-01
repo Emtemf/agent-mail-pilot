@@ -25,7 +25,6 @@ Require-Command git
 if ($Proxy) {
   $env:http_proxy = $Proxy
   $env:https_proxy = $Proxy
-  $env:GIT_SSL_BACKEND = 'openssl'
 }
 
 # Keep Git Credential Manager and the user's normal Git config intact.
@@ -48,7 +47,7 @@ if ($Runner -eq 'omp') {
 }
 
 Write-Host 'Checking GitHub access...'
-$checkBackend = $Backend -replace '^git\+', ''
+$checkBackend = ($Backend -split '\?', 2)[0] -replace '^git\+', ''
 & git ls-remote -- $checkBackend 'refs/heads/main' | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "GitHub access failed. Check repository permission and proxy/TLS settings." }
 

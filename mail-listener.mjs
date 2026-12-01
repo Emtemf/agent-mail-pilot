@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 
@@ -24,6 +24,7 @@ const decisions = new Set(["TASK", "DONE", "BLOCKED"]);
 let running = false;
 let activeProcess;
 let lastInboxCheck;
+let gitHistory;
 
 
 function readDuration(name, fallback) {
@@ -152,11 +153,48 @@ async function sendEnvelope(from, to, thread, body, message) {
   return delivery;
 }
 
+async function readHistory(message, peer) {
+  if (!backend.startsWith("git+")) {
+    return JSON.parse(await runMail("log", ["--limit", String(Number.MAX_SAFE_INTEGER)], {
+      thread: message.thread, message,
+    }));
+  }
+
+  // Read pending and archived mail from the same Git revision. The CLI's
+  // log command fetches again for each message and can miss a concurrent ack.
+  activeProcess = { phase: "log", message, startedAt: performance.now() };
+  reportStatus();
+  try {
+    if (!gitHistory) {
+      const { createBackend } = await import(pathToFileURL(join(dirname(cli), "index.js")).href);
+      gitHistory = await createBackend(backend);
+    }
+    const recipients = new Set([agent, peer]);
+    const { bodies } = await gitHistory.snapshot("", {
+      bodies(key) {
+        const [box, recipient] = key.split("/", 2);
+        return (box === "inbox" || box === "read") && recipients.has(recipient) && key.endsWith(".json");
+      },
+    });
+    const matching = [];
+    for (const [key, bytes] of bodies) {
+      let mail;
+      try {
+        mail = JSON.parse(bytes.toString("utf8"));
+      } catch {
+        continue;
+      }
+      if (mail?.thread === message.thread) matching.push([key.slice(key.lastIndexOf("/") + 1), mail]);
+    }
+    return matching.sort(([a], [b]) => a.localeCompare(b)).map(([, mail]) => mail);
+  } finally {
+    activeProcess = undefined;
+  }
+}
+
 async function getConversation(message, peer) {
   // Keep the original goal and task IDs for routing, even in long conversations.
-  const history = JSON.parse(await runMail("log", ["--limit", String(Number.MAX_SAFE_INTEGER)], {
-    thread: message.thread, message,
-  }));
+  const history = await readHistory(message, peer);
   const conversation = [];
   for (const mail of history) {
     if (mail.thread !== message.thread) continue;
@@ -202,8 +240,8 @@ async function handle(message, body, peer) {
   if (body.type === "TASK") {
     const parent = history.find(entry => entry.id === body.replyTo &&
       ["GOAL", "TASK", "RESULT"].includes(entry.body.type));
-    if (!parent || history.some(entry => entry.from === peer && entry.body.type === "DONE")) {
-      console.log(`[${new Date().toISOString()}] ignored stale or unlinked task ${message.id} in ${thread}`);
+    if (!parent) {
+      console.log(`[${new Date().toISOString()}] ignored unlinked task ${message.id} in ${message.thread}`);
       return;
     }
   }

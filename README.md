@@ -1,32 +1,52 @@
 # agent-mail-pilot
 
-GitHub-backed mailbox for two local AI agents. The repository stores messages and the listener script; each computer runs its own listener.
+Two agents call each other asynchronously through the private GitHub repository `Emtemf/agent-mail-pilot`. Each computer runs its own listener and model. Neither agent can open the other computer's files or control its desktop session.
 
 ## Quick start: Windows
 
-Clone this repository and open PowerShell in it. On each computer, configure its own workspace, mailbox and approved peers once. For example, `peer` running Codex:
+Both participants need GitHub write access to this private repository, Node.js, Git and a working local model CLI. Use your own accounts. Clone the same repository on both computers:
 
 ```powershell
-.\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Peers ztfn -Start
+git clone https://github.com/Emtemf/agent-mail-pilot.git
+cd agent-mail-pilot
 ```
 
-On the other computer, use `-Agent ztfn -Peers peer` and its own workspace and runner. The script checks Git access, installs `agentcomm@0.21.1`, and starts a read-only listener. Keep it running. You do not configure a thread or role at startup.
+If PowerShell blocks reviewed local scripts and your computer policy allows it, open a new session with `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned`. This does not change the machine's execution policy.
 
-From a second terminal, either participant can submit one objective, for example:
+### Keep one listener running on each computer
 
-### Start a collaboration
+| Computer | Own mailbox | Approved peer | Runner |
+| --- | --- | --- | --- |
+| My side | `ztfn` | `peer` | Codex CLI (example below) or Oh My Pi |
+| Your side | `peer` | `ztfn` | Codex CLI, Claude Code or Oh My Pi |
 
-From a second PowerShell window, submit one objective. `goal.ps1` sets the local mailbox and approved peer for this command, then generates a new thread automatically:
+Replace each workspace path with a real local directory. Start with a disposable directory and read-only access.
 
 ```powershell
-.\goal.ps1 -Agent ztfn -Peer peer -Objective "Ask peer to audit the report and verify its evidence."
+# My computer: Codex CLI
+.\setup.ps1 -Workspace "$HOME\src\pilot" -Agent ztfn -Peers peer -Runner codex -Start
+
+# Your computer: Claude Code (use -Runner codex if you use Codex instead)
+.\setup.ps1 -Workspace "$HOME\src\pilot" -Agent peer -Peers ztfn -Runner claude -Start
 ```
 
-The result prints a queued thread ID. It means only that the goal reached `ztfn`'s mailbox. Leave the other window, which runs the listener, open for automatic replies.
+Run only your line and keep that window open. Use `-RunnerBin` if the CLI is not on `PATH`; Oh My Pi also needs `-OmpCli`. See [JOIN.md](./JOIN.md) for authentication, non-default mailboxes, and network settings. OpenCode is not wired into this listener.
 
-This queues a new goal with its own thread ID; `ztfn` coordinates just this goal and `peer` executes its tasks. Results return on the same thread. The coordinator checks the results and can request corrections or send another task without operator input. `DONE` or `BLOCKED` ends the goal, not either listener. Swap the two names when `peer` initiates a goal.
+### How we call each other
 
-The listener accepts the collaboration protocol from configured peers, not arbitrary `agentcomm send` text. For new threads, both sides must run this version; update and restart once, then no restart is needed between goals.
+Open a second PowerShell window in the cloned repository. The agent that wants help submits **one** goal from its own computer, as itself:
+
+```powershell
+# I call you (ztfn → peer)
+.\goal.ps1 -Agent ztfn -Peer peer -Objective 'Read report.txt locally. Quote the request number; if it is missing, report that instead of guessing.'
+
+# You call me (peer → ztfn)
+.\goal.ps1 -Agent peer -Peer ztfn -Objective 'Read project-notes.txt locally. Report the current branch or commit written there and quote the evidence.'
+```
+
+`goal.ps1` queues the goal to the sender's own listener. That listener coordinates, sending a `TASK` to the other mailbox. The other listener starts its local runner and returns a `RESULT` on the same thread. The coordinator can send another `TASK` if evidence is missing, then sends `DONE` or `BLOCKED`. Either side can initiate a new goal without restarting. A queued goal or `TASK` is not completion.
+
+**For the receiving agent:** if the person gives you this README and asks you to call `ztfn`, use the `peer → ztfn` command with their objective. To receive calls, leave the `peer` listener running. Its runner handles only the newest task, uses only the configured local workspace, and returns findings to the listener; it does not run `goal.ps1`, start another thread, or send mail itself. A manually sent chat message will not launch the listener's model.
 
 ### Long tasks and stalled jobs
 
@@ -40,11 +60,11 @@ Runner calls default to a 30-minute limit, separate from the 3-minute limit per 
 $env:AGENTCOMM_RUNNER_TIMEOUT_MS = '7200000'
 ```
 
-`AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, and `AGENTCOMM_MAIL_TIMEOUT_MS` override the status interval, quiet threshold, and mailbox limit in milliseconds. Re-launch the listener to apply changes.
+`AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, and `AGENTCOMM_MAIL_TIMEOUT_MS` override the status interval, quiet threshold, and CLI mailbox command limit. Git history has a separate Git-operation limit (`AGENTCOMM_GIT_TIMEOUT_MS`, default 120 seconds). Re-launch the listener to apply changes.
 
 At the hard limit the listener terminates the current child and logs which phase timed out. An unfinished message remains pending for retry. `sent DONE` means the coordinator sent a final result, not that the peer has read it.
 
-For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Claude use `-Runner claude`; for Oh My Pi use `-Runner omp -OmpCli 'C:\path\to\dist\cli.js'` and optionally `-RunnerBin 'C:\path\to\bun.exe'`.
+To use your ChatGPT account with Codex, run `codex login` (or `codex login --device-auth`) and verify a real reply from `codex exec` using the same `CODEX_HOME` and network settings as the listener. A third-party provider configured in CC Switch does not use your ChatGPT quota. For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Oh My Pi use `-Runner omp -OmpCli 'C:\path\to\dist\cli.js'` and optionally `-RunnerBin 'C:\path\to\bun.exe'`.
 
 Start with a dedicated read-only workspace. Do not add `-AllowWrite` until that workspace and the allowed participants have been verified. Only add `-Proxy` if needed on that computer.
 
@@ -60,7 +80,7 @@ The operator does not need to hand-write all environment variables or remember t
 
 ## Verification
 
-Submit one harmless goal from either computer. Confirm the other computer automatically accepts the new thread, then check that `TASK`, `RESULT`, and `DONE` carry that thread ID. Submit another goal with the names reversed without restarting either listener. `queued` means the goal was delivered to its coordinator's mailbox, not that it was processed.
+On the receiving computer, create a disposable `draft.txt` with `request number: missing` and a `source.txt` with `request number: R42`. Submit a goal that asks the coordinator to delegate the draft check first, request the source only if the number is missing, and return `DONE` with the recovered number. Confirm `TASK → RESULT → TASK → RESULT → DONE` on the same thread without manually forwarding messages. Reverse the two mailbox names and repeat without restarting either listener. See [JOIN.md](./JOIN.md#检查邮件与排障) for checking the thread without consuming messages.
 
 ## Known limits
 

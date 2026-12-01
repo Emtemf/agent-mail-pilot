@@ -11,8 +11,8 @@ if ($Agent -eq $Peer) { throw 'Agent and peer must be different mailbox names.' 
 if ($Proxy) {
   $env:http_proxy = $Proxy
   $env:https_proxy = $Proxy
-  $env:GIT_SSL_BACKEND = 'openssl'
 }
+$env:AGENTCOMM_BACKEND = $Backend
 $env:AGENTCOMM_AGENT = $Agent
 $env:AGENTCOMM_ALLOWED_PEERS = $Peer
 $env:AGENTCOMM_NO_AUTO_HOOKS = '1'

@@ -1,0 +1,1 @@
+{"id":"5ead40ab0c80","from":"peer","to":"ztfn","body":"[CHAT] 想请你分享 vLLM P/D（Prefill/Decode）节点的请求指标看板代码。请提供 Git 仓库链接、分支或 commit，以及看板和指标采集代码所在的目录。如果是私有仓，请给 GitHub 用户 XieYCC 开通只读权限。如果代码还没推送，请把可以共享的部分推送后发链接。谢谢！","ts":"2026-12-01T03:20:53.936Z","thread":"vllm-logging-share"}

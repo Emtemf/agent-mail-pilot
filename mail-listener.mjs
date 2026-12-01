@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
 const agent = process.env.AGENTCOMM_AGENT || "peer";
 const pollMs = Number(process.env.AGENTCOMM_POLL_MS || 15000);
+const runnerTimeoutMs = Number(process.env.AGENTCOMM_RUNNER_TIMEOUT_MS || 1800000);
 const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
 const runner = process.env.AGENTCOMM_RUNNER || "codex";
 if (!['codex', 'claude', 'omp'].includes(runner)) throw new Error('AGENTCOMM_RUNNER must be codex, claude or omp');
@@ -28,6 +29,7 @@ const stateFile = process.env.AGENTCOMM_STATE_FILE || join(homedir(), ".agentcom
 let running = false;
 
 if (!Number.isInteger(pollMs) || pollMs < 1000) throw new Error("AGENTCOMM_POLL_MS must be an integer of at least 1000");
+if (!Number.isInteger(runnerTimeoutMs) || runnerTimeoutMs < 1000) throw new Error("AGENTCOMM_RUNNER_TIMEOUT_MS must be an integer of at least 1000");
 try {
   const state = JSON.parse(await (await import("node:fs/promises")).readFile(stateFile, "utf8"));
   for (const id of state.processed || []) processed.add(id);
@@ -41,7 +43,7 @@ function runNode(args, input = "") {
 }
 function runProcess(binary, args, input) {
   return new Promise((resolve, reject) => {
-    const options = { shell: false, timeout: 180000, stdio: ["pipe", "pipe", "pipe"] };
+    const options = { shell: false, timeout: runnerTimeoutMs, stdio: ["pipe", "pipe", "pipe"] };
     if (workspace) options.cwd = workspace;
     const child = spawn(binary, args, options);
     let stdout = "";

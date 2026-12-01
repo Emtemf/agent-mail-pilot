@@ -16,7 +16,16 @@ The script checks Node.js, GitHub access, installs `agentcomm@0.21.1`, configure
 
 ```powershell
 .\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Runner codex -Threads pilot-readonly-20261130 -Proxy http://127.0.0.1:7890 -Start
+
 ```
+
+Long tasks default to a 30-minute runner limit. Set a larger timeout in milliseconds before launching when needed; for example, two hours:
+
+```powershell
+$env:AGENTCOMM_RUNNER_TIMEOUT_MS = '7200000'
+```
+
+A timeout fails the current runner call; the listener keeps the message pending and retries rather than reporting it as complete.
 
 For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Claude use `-Runner claude`; for Oh My Pi use `-Runner omp` and provide the matching OMP CLI through `-RunnerBin`.
 

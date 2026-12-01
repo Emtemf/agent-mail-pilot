@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)] [string]$Workspace,
-  [string]$Agent = 'peer',
+  [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]*$')] [string]$Agent,
   [ValidateSet('codex','claude','omp')] [string]$Runner = 'codex',
-  [string]$Threads = 'pilot-readonly-20261130',
+  [Parameter(Mandatory)] [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]*$')] [string[]]$Peers,
   [string]$Backend = 'git+https://github.com/Emtemf/agent-mail-pilot.git',
   [string]$RunnerBin,
+  [string]$OmpCli,
   [string]$Proxy,
   [switch]$AllowWrite,
   [switch]$Start
@@ -36,6 +37,15 @@ foreach ($name in 'GIT_CONFIG_COUNT','GIT_CONFIG_KEY_0','GIT_CONFIG_VALUE_0','GI
 if (-not (Test-Path -LiteralPath $Workspace -PathType Container)) {
   throw "Workspace does not exist: $Workspace"
 }
+if ($Peers -contains $Agent) {
+  throw 'Peers must not include your own mailbox.'
+}
+if ($Runner -eq 'omp') {
+  if (-not $OmpCli -or -not (Test-Path -LiteralPath $OmpCli -PathType Leaf)) {
+    throw 'Set -OmpCli to the installed Oh My Pi dist\cli.js.'
+  }
+  $env:AGENTCOMM_OMP_CLI = (Resolve-Path -LiteralPath $OmpCli).Path
+}
 
 Write-Host 'Checking GitHub access...'
 $checkBackend = $Backend -replace '^git\+', ''
@@ -49,12 +59,12 @@ if ($LASTEXITCODE -ne 0) { throw 'agentcomm installation failed.' }
 $env:AGENTCOMM_BACKEND = $Backend
 $env:AGENTCOMM_AGENT = $Agent
 $env:AGENTCOMM_RUNNER = $Runner
-$env:AGENTCOMM_ALLOWED_THREADS = $Threads
+$env:AGENTCOMM_ALLOWED_PEERS = $Peers -join ','
 $env:AGENTCOMM_WORKSPACE = (Resolve-Path -LiteralPath $Workspace).Path
 $env:AGENTCOMM_ALLOW_WRITE = if ($AllowWrite) { '1' } else { '0' }
 if ($RunnerBin) { $env:AGENTCOMM_RUNNER_BIN = $RunnerBin } else { Remove-Item Env:AGENTCOMM_RUNNER_BIN -ErrorAction SilentlyContinue }
 
-Write-Host "Configured: agent=$Agent runner=$Runner workspace=$($env:AGENTCOMM_WORKSPACE) threads=$Threads write=$($env:AGENTCOMM_ALLOW_WRITE)"
+Write-Host "Configured: agent=$Agent runner=$Runner workspace=$($env:AGENTCOMM_WORKSPACE) peers=$($env:AGENTCOMM_ALLOWED_PEERS) write=$($env:AGENTCOMM_ALLOW_WRITE)"
 if ($RunnerBin) { Write-Host "Runner binary: $RunnerBin" }
 if (-not $Start) {
   Write-Host 'Configuration check passed. Re-run with -Start to launch the listener.'

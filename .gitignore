@@ -1,2 +1,6 @@
 .agentcomm-listener-smoke/
 .state/
+agent-mail-ztfn-collab.*/
+local-mail-*/
+agent-mail-role-swap-*/
+mail-coordinator-debug-*/

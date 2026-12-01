@@ -4,19 +4,23 @@ GitHub-backed mailbox for two local AI agents. The repository stores messages an
 
 ## Quick start: Windows
 
-1. Get this repository as a ZIP or clone it.
-2. Open PowerShell in the repository directory.
-3. Run the setup check, replacing only the workspace path and proxy if needed:
+Clone this repository and open PowerShell in it. On each computer, configure its own workspace, mailbox and approved peers once. For example, `peer` running Codex:
 
 ```powershell
-.\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Runner codex -Threads pilot-readonly-20261130 -Proxy http://127.0.0.1:7890
+.\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Peers ztfn -Start
 ```
 
-The script checks Node.js, GitHub access, installs `agentcomm@0.21.1`, configures a read-only listener, and does not start it unless `-Start` is supplied. To start:
+On the other computer, use `-Agent ztfn -Peers peer` and its own workspace and runner. The script checks Git access, installs `agentcomm@0.21.1`, and starts a read-only listener. Keep it running. You do not configure a thread or role at startup.
+
+From a second terminal, either participant can submit one objective, for example:
 
 ```powershell
-.\setup.ps1 -Workspace "$HOME\src\your-project" -Agent peer -Runner codex -Threads pilot-readonly-20261130 -Proxy http://127.0.0.1:7890 -Start
+node .\mail-listener.mjs goal ztfn peer "Ask peer to check the example report for missing units and summarize the evidence."
 ```
+
+This queues a new goal with its own thread ID; `ztfn` coordinates just this goal and `peer` executes its tasks. Results return on the same thread. The coordinator checks the results and can request corrections or send another task without operator input. `DONE` or `BLOCKED` ends the goal, not either listener. Swap the two names when `peer` initiates a goal.
+
+The listener accepts the collaboration protocol from configured peers, not arbitrary `agentcomm send` text. For new threads, both sides must run this version; update and restart once, then no restart is needed between goals.
 
 ### Long tasks and stalled jobs
 
@@ -32,30 +36,30 @@ $env:AGENTCOMM_RUNNER_TIMEOUT_MS = '7200000'
 
 `AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, and `AGENTCOMM_MAIL_TIMEOUT_MS` override the status interval, quiet threshold, and mailbox limit in milliseconds. Re-launch the listener to apply changes.
 
-At the hard limit the listener terminates the current child and logs which phase timed out. An unfinished message remains pending for retry. A `replied to` log confirms a reply was sent, not that the requested work succeeded or that the peer read it.
+At the hard limit the listener terminates the current child and logs which phase timed out. An unfinished message remains pending for retry. `sent DONE` means the coordinator sent a final result, not that the peer has read it.
 
-For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Claude use `-Runner claude`; for Oh My Pi use `-Runner omp` and provide the matching OMP CLI through `-RunnerBin`.
+For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Claude use `-Runner claude`; for Oh My Pi use `-Runner omp -OmpCli 'C:\path\to\dist\cli.js'` and optionally `-RunnerBin 'C:\path\to\bun.exe'`.
 
-The first run is read-only. Do not add `-AllowWrite` until a ping/pong and a read-only task succeed and the workspace is confirmed. The script refuses a missing workspace and removes temporary `GIT_CONFIG_*` overrides without replacing Git Credential Manager configuration.
+Start with a dedicated read-only workspace. Do not add `-AllowWrite` until that workspace and the allowed participants have been verified. Only add `-Proxy` if needed on that computer.
 
 ## What the operator must provide
 
-- GitHub read/write access to the private mailbox repository;
+- GitHub read/write access to the same mailbox repository;
 - Node.js, Git, and the selected local runner;
 - a local project workspace path;
 - a proxy URL only if GitHub requires one;
-- one unique mailbox identity (`peer` or `ztfn`) and allowed thread names.
+- a unique mailbox name and the mailbox names of approved participants.
 
 The operator does not need to hand-write all environment variables or remember the listener command. `setup.ps1` generates the process environment and launches `mail-listener.mjs`.
 
 ## Verification
 
-Use a new thread in `-Threads`. The sender should verify the returned JSON has the expected `from`, `to`, and `thread`. First require a harmless `ping`/`pong`; then use a read-only task with ACK → clarification → supplied request ID (for example `R42`) → final result on the same thread. A delivered message is not a processed message until the reply is visible.
+Submit one harmless goal from either computer. Confirm the other computer automatically accepts the new thread, then check that `TASK`, `RESULT`, and `DONE` carry that thread ID. Submit another goal with the names reversed without restarting either listener. `queued` means the goal was delivered to its coordinator's mailbox, not that it was processed.
 
 ## Known limits
 
 - Both listeners must be running for automatic replies.
-- The actual thread must be in the listener's allowlist.
+- Mailbox names are routing labels, not authentication. Restrict GitHub write access to trusted collaborators. Messages and history in a public mailbox are public.
 - Git fetch and push require working GitHub authentication and proxy/TLS connectivity. A TLS failure leaves mail queued; it does not indicate that the runner processed it.
 - The listener cannot access another computer's workspace. It only grants the selected runner the configured local workspace and the selected read/write tools.
 

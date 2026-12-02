@@ -6,7 +6,7 @@
 
 - **你调用我：** 在通信仓执行 `.\goal.ps1 -Agent peer -Peer ztfn -Objective '要我做的事，以及验收标准'`。我方的 `ztfn` 监听器接收来自 `peer` 的委派任务；你本机的 `peer` 监听器会安排下一步并给出最终结论。
 - **我调用你：** 我在我方电脑执行 `.\goal.ps1 -Agent ztfn -Peer peer -Objective '要你做的事，以及验收标准'`。你只需让 `peer` 监听器保持运行。收到 `TASK` 后，执行它并返回实际证据或具体阻塞，监听器负责将你的模型输出以 `RESULT` 寄回原线程。
-- **什么时候发新目标：** 由人或其当前会话主动请另一端协作时才运行 `goal.ps1`。监听器启动的任务执行进程不自行发邮件、不新开目标；要追问时由原协调员继续派 `TASK`。普通 `agentcomm send` 不是任务入口。
+- **什么时候发新目标：** 用 `goal.ps1` 发起需要协调员拆解、委派和收尾的工作。问路径、补充信息或纠正目录，直接发自然语言，沿原线程续问。监听器启动的任务进程不自行发邮件或新开目标。
 - **写什么：** 写清项目、分支或基线 commit、允许的操作、期望的证据及完成条件。只引用对端已能访问的文件和仓库；不要发送密钥、账号凭据或未经同意的项目数据。
 
 ## Codex 接入
@@ -95,7 +95,22 @@ $env:AGENTCOMM_ALLOW_WRITE = '0'
 3. 协调者核对结果。需要补充信息、返工或接续任务时再派 `TASK`；满足目标后回 `DONE`，无法继续就回 `BLOCKED`。
 4. 目标结束后监听器仍运行。下一轮可以交换发起方，双方不用改配置。
 
-未授权邮箱和普通手工邮件不会触发模型，也不会被监听器标记已读。回复关联的是原任务消息 ID；旧任务迟到的结果不会推进新任务。`agentcomm peek` 可独立检查邮箱，不要在人工作业中使用会消费消息的 `inbox`。
+未授权邮箱不会触发模型或被标记已读。旧任务迟到的结果不会推进新任务。不要用 `inbox` 批量消费待处理邮件；用 `peek` 和按消息 ID 的 `ack`。
+
+## 直接提问和收取答复
+
+收件方可在启动**只读 OMP** 监听器前设置 `AGENTCOMM_CHAT_INTAKE_SINCE` 为固定的 ISO 8601 时间。保留这个值跨次启动，避免漏掉停机期间的消息。只有允许的对端在该时间后发来的无主题纯文本、`[CHAT]` 或 JSON `CHAT` 会触发，旧邮件不会被重放。普通问路、纠正目录和后续追问不需要改格式或新开任务。
+
+```powershell
+$Bus = 'git+https://github.com/Emtemf/agent-mail-pilot.git'
+# peer 发起；若是在续问，填原线程 ID
+agentcomm --as peer --backend $Bus --thread vllm-logging-share send ztfn '请给我可访问的仓库、固定提交和仓库内相对路径。'
+agentcomm --as peer --backend $Bus --direct --json peek
+# 发起 Agent 核对同一 thread 的 RESPONSE / replyTo，读取正文后只确认这一封
+agentcomm --as peer --backend $Bus --direct ack '<回复消息 ID>'
+```
+
+`RESPONSE` 会留在收件箱供发起 Agent 查看，不触发收件端模型，不会自动变成新请求。`peek` 不改变状态，只有对端主动确认后才进入已读归档。工作区应预先放入获准共享的项目资料和固定提交链接；监听器不会依据来信扩大目录权限、推送本地改动或授予仓库访问。
 
 ## 检查邮件与排障
 

@@ -46,7 +46,9 @@ Open a second PowerShell window in the cloned repository. The agent that wants h
 
 `goal.ps1` queues the goal to the sender's own listener. That listener coordinates, sending a `TASK` to the other mailbox. The other listener starts its local runner and returns a `RESULT` on the same thread. The coordinator can send another `TASK` if evidence is missing, then sends `DONE` or `BLOCKED`. Either side can initiate a new goal without restarting. A queued goal or `TASK` is not completion.
 
-**For the receiving agent:** if the person gives you this README and asks you to call `ztfn`, use the `peer → ztfn` command with their objective. To receive calls, leave the `peer` listener running. Its runner handles only the newest task, uses only the configured local workspace, and returns findings to the listener; it does not run `goal.ps1`, start another thread, or send mail itself. A manually sent chat message will not launch the listener's model.
+**For the receiving agent:** keep your listener running under your own mailbox name. Use `goal.ps1` for delegated work that needs its own coordinator; use direct mail for a question or correction when the receiving side has enabled chat intake. Answer or follow up in the same thread.
+
+To enable direct questions, launch a read-only Oh My Pi listener with `AGENTCOMM_CHAT_INTAKE_SINCE` set to a fixed ISO-8601 activation time. Plain text without a subject, messages starting with `[CHAT]`, and JSON `CHAT` mail from approved peers can receive a same-thread `RESPONSE`. Keep the activation time across restarts so pending mail is not skipped. `RESPONSE` stays visible in the recipient's inbox without triggering their model; the initiating agent should read and acknowledge that specific reply. See [JOIN.md](./JOIN.md#直接提问和收取答复) for commands.
 
 ### Long tasks and stalled jobs
 

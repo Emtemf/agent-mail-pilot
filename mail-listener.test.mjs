@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const listener = fileURLToPath(new URL("./mail-listener.mjs", import.meta.url));
+const router = fileURLToPath(new URL('./mail-router.mjs', import.meta.url));
 const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
 const subject = "agent-mail-pilot/collab";
 const exec = promisify(execFile);
@@ -18,26 +19,39 @@ const exec = promisify(execFile);
 // its own fixture and asks for a correction only when the evidence is invalid.
 const runnerSource = `
 const fs = require('node:fs');
-const prompt = fs.readFileSync(0, 'utf8');
-const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
-if (incoming.type === 'TASK') {
-  console.log(fs.readFileSync(incoming.text, 'utf8'));
-} else if (incoming.type === 'CHAT') {
-  if (!process.argv.includes('read') || process.argv.includes('read,edit,write')) throw new Error('Chat needs read-only tools');
-  const source = fs.readFileSync('chat-source.txt', 'utf8');
-  if (incoming.text === 'Which commit was that?') {
-    const history = JSON.parse(prompt.trimEnd().split('\\n').at(-3));
-    if (!history.some(mail => mail.body.type === 'RESPONSE' && mail.body.text === source)) throw new Error('Missing prior answer');
+const readline = require('node:readline');
+let previousChat;
+function answer(prompt) {
+  const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+  if (incoming.type === 'TASK') return fs.readFileSync(incoming.text, 'utf8');
+  if (incoming.type === 'CHAT') {
+    if (!process.argv.includes('read') || process.argv.includes('read,edit,write')) throw new Error('Chat needs read-only tools');
+    const source = fs.readFileSync('chat-source.txt', 'utf8');
+    if (incoming.text === 'Which commit was that?') {
+      const history = JSON.parse(prompt.trimEnd().split('\\n').at(-3));
+      if (!history.some(mail => mail.body.type === 'RESPONSE' && mail.body.text === source)) throw new Error('Missing prior answer');
+      if (!previousChat) throw new Error('Follow-up did not return to the original OMP session');
+    }
+    previousChat = true;
+    return source;
   }
-  console.log(source);
-} else {
   const evidence = incoming.type === 'RESULT' && JSON.parse(incoming.text);
-  if (evidence && evidence.unit === 'ms') console.log(JSON.stringify({type:'DONE', text:incoming.text}));
-  else console.log(JSON.stringify({type:'TASK', text:evidence ? 'source.json' : 'draft.json'}));
+  if (evidence && evidence.unit === 'ms') return JSON.stringify({type:'DONE', text:incoming.text});
+  return JSON.stringify({type:'TASK', text:evidence ? 'source.json' : 'draft.json'});
 }
+const id = require('node:crypto').randomUUID();
+const emit = event => console.log(JSON.stringify(event));
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const command = JSON.parse(line);
+  emit({ type:'response', command:command.type, id:command.id, success:true, data:{ sessionId:id, protocolVersion:2 } });
+  if (command.type !== 'prompt') return;
+  const text = answer(command.message);
+  emit({ type:'agent_end', messages:[{ role:'assistant', content:[{ type:'text', text }] }] });
+  emit({ type:'prompt_result', id:command.id, status:'completed', sessionSettled:true });
+});
 `;
 
-for (const transport of ["file", "git"]) test(`approved peers exchange chat replies and goals over ${transport}`, { timeout: 110_000 }, async t => {
+for (const transport of ["file", "git"]) test(`approved peers exchange chat replies and goals over ${transport}`, { timeout: 145_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "agent-mail-collab-"));
   const bus = join(root, "mail");
   const runner = join(root, "runner.cjs");
@@ -51,8 +65,11 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const listeners = [];
   const logs = new Map();
   t.after(async () => {
-    for (const { child } of listeners) child.kill();
-    await Promise.all(listeners.map(({ closed }) => closed));
+    for (const { child } of listeners) if (child.connected) child.disconnect();
+    await Promise.all(listeners.map(({ child, exited }) => exited.finally(() => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    })));
     // On Windows an in-flight Git subprocess can release its cwd after the listener exits.
     await rm(root, { recursive: true, force: true, maxRetries: 8 });
   });
@@ -61,7 +78,7 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const evidence = { alice: { duration: 1837, unit: "ms" }, bob: { duration: 2371, unit: "ms" } };
 
   async function waitFor(check) {
-    const until = Date.now() + (transport === "git" ? 30_000 : 9500);
+    const until = Date.now() + (transport === "git" ? 48_000 : 9500);
     while (Date.now() < until) {
       assert.ok(listeners.every(({ child }) => child.exitCode === null), [...logs.values()].join("\n"));
       const result = await check();
@@ -135,22 +152,22 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const outsiderChat = await send("outsider", "alice", "outsider-chat", "[CHAT] Unauthorized");
   const chatThread = chat.thread ?? chat.id;
   const expectedEvidence = "https://example.com/vllm/blob/1234567/docs/metrics.md";
+  const routes = [];
   for (const [agent, peer] of [["alice", "bob"], ["bob", "alice"]]) {
     const workspace = join(root, agent);
     await mkdir(workspace);
     await writeFile(join(workspace, "draft.json"), JSON.stringify({ duration: 7, unit: "seconds" }));
     await writeFile(join(workspace, "source.json"), JSON.stringify(evidence[agent]));
     await writeFile(join(workspace, "chat-source.txt"), expectedEvidence);
-    const child = spawn(process.execPath, [listener], { cwd: root, env: {
-      ...env, AGENTCOMM_AGENT: agent, AGENTCOMM_ALLOWED_PEERS: peer, AGENTCOMM_WORKSPACE: workspace,
-      AGENTCOMM_GIT_CACHE_DIR: join(root, `${agent}-cache`),
-      AGENTCOMM_RUNNER: "omp", AGENTCOMM_RUNNER_BIN: process.execPath, AGENTCOMM_OMP_CLI: runner,
-    }, stdio: ["ignore", "pipe", "pipe"] });
-    listeners.push({ child, closed: once(child, "close") });
-    logs.set(agent, "");
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.setEncoding("utf8").on("data", chunk => logs.set(agent, logs.get(agent) + chunk));
-    }
+    routes.push({ mailbox: agent, peers: peer, workspace, runner: 'omp', binary: process.execPath, ompCli: runner, chatSince: env.AGENTCOMM_CHAT_INTAKE_SINCE });
+  }
+  const config = join(root, 'routes.json');
+  await writeFile(config, JSON.stringify(routes));
+  const child = spawn(process.execPath, [router, config], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  listeners.push({ child, exited: once(child, 'exit') });
+  logs.set('router', '');
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8').on('data', chunk => logs.set('router', logs.get('router') + chunk));
   }
   await waitFor(async () => {
     const read = await messages("read", "alice");

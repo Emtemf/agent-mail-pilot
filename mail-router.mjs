@@ -1,0 +1,50 @@
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const configPath = resolve(process.argv[2]);
+const routes = JSON.parse(await readFile(configPath, 'utf8'));
+if (!Array.isArray(routes) || !routes.length) throw new Error('Configure at least one mailbox route');
+const listener = fileURLToPath(new URL('./mail-listener.mjs', import.meta.url));
+const fields = { peers: 'ALLOWED_PEERS', runner: 'RUNNER', workspace: 'WORKSPACE', binary: 'RUNNER_BIN', ompCli: 'OMP_CLI', chatSince: 'CHAT_INTAKE_SINCE' };
+const inherited = { ...process.env };
+for (const suffix of [...Object.values(fields), 'AGENT', 'ALLOW_WRITE']) delete inherited[`AGENTCOMM_${suffix}`];
+const names = new Set();
+const environments = routes.map(route => {
+  const { mailbox, peers, runner, workspace } = route;
+  if (typeof mailbox !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(mailbox) || names.has(mailbox.toLowerCase())) throw new Error(`Invalid or duplicate mailbox: ${mailbox}`);
+  names.add(mailbox.toLowerCase());
+  if (!['omp', 'codex', 'claude'].includes(runner) || typeof workspace !== 'string' || !workspace || typeof peers !== 'string' || !peers) throw new Error(`Invalid route: ${mailbox}`);
+  const env = { ...inherited, AGENTCOMM_AGENT: mailbox, AGENTCOMM_ALLOW_WRITE: route.allowWrite === true ? '1' : '0' };
+  for (const [key, suffix] of Object.entries(fields)) {
+    if (route[key] === undefined) continue;
+    if (typeof route[key] !== 'string' || !route[key]) throw new Error(`Invalid ${key} for ${mailbox}`);
+    env[`AGENTCOMM_${suffix}`] = ['workspace', 'ompCli'].includes(key) ? resolve(dirname(configPath), route[key]) : route[key];
+  }
+  if (inherited.AGENTCOMM_GIT_CACHE_DIR) env.AGENTCOMM_GIT_CACHE_DIR = join(inherited.AGENTCOMM_GIT_CACHE_DIR, mailbox);
+  return env;
+});
+
+const children = [];
+let stopping = false;
+function stop() {
+  stopping = true;
+  for (const child of children) if (child.connected) child.disconnect();
+}
+process.once('SIGINT', stop);
+process.once('SIGTERM', stop);
+process.once('disconnect', stop);
+await Promise.all(environments.map(env => new Promise(resolve => {
+  const child = spawn(process.execPath, [listener], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  children.push(child);
+  child.once('error', error => console.error(`${env.AGENTCOMM_AGENT}: ${error.message}`));
+  child.once('close', (code, signal) => {
+    if (!stopping) {
+      console.error(`Mailbox ${env.AGENTCOMM_AGENT} worker stopped (${signal ?? code})`);
+      process.exitCode = 1;
+      stop();
+    }
+    resolve();
+  });
+})));

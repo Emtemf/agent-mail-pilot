@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 
-const allowed = new Set(process.env.AGENTCOMM_ALLOW_WRITE === "1" ? ["read", "edit", "write"] : ["read"]);
+const allowed = new Set(process.env.AGENTCOMM_ALLOW_WRITE === "1" ? ["read", "edit", "write", "bash"] : ["read"]);
 
 export default function (pi) {
   pi.on("tool_call", async event => {

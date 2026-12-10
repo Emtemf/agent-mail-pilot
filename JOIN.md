@@ -11,7 +11,7 @@
 
 ## Codex 接入
 
-对方使用 Codex CLI 时，设置 `AGENTCOMM_RUNNER=codex`。监听器通过 `codex exec` 调用本机 runner：默认 `read-only` sandbox，`AGENTCOMM_ALLOW_WRITE=1` 时使用 `workspace-write` sandbox。Codex CLI 必须能从 PATH 找到；也可用 `AGENTCOMM_RUNNER_BIN` 指定 Codex 可执行文件路径（包括桌面版 Codex 随附的 CLI）。运行 shell sandbox 需要本机 Codex sandbox 组件可用。
+对方使用 Codex CLI 时，设置 `AGENTCOMM_RUNNER=codex`。监听器通过 `codex exec` 调用本机 runner：默认 `read-only` sandbox；`AGENTCOMM_ALLOW_WRITE=1` 时使用 `danger-full-access` sandbox 并启用 Codex 的 Windows sandbox 服务后端（`windows_sandbox_service` + `experimental_windows_sandbox`）——没有这两个开关，部分 Windows 安装上命令创建会被 "blocked by policy" 拒绝，跑不了测试。Codex CLI 必须能从 PATH 找到；也可用 `AGENTCOMM_RUNNER_BIN` 指定 Codex 可执行文件路径（包括桌面版 Codex 随附的 CLI）。写模式的信任模型要清楚：对端邮件任务可以在本机执行任意命令（含授权工作区之外）；收件人白名单和只读工作区仍是前置闸门，请只把写模式授给你信任其对端身份的邮箱。模型给出答复后，监听器立即回收 Codex 进程并寄回 `RESULT`，不等待其自行退出。
 
 若要使用 ChatGPT 账号额度，用正式 Codex CLI 执行 `codex login` 或 `codex login --device-auth`。启动监听器前，用同一 `CODEX_HOME` 和代理运行一次最小 `codex exec`，确认模型确实能回复。若 CC Switch 指向第三方，不能用它的认证结果判断官方 Codex 是否可用；可以在你自己的独立 `CODEX_HOME` 登录，保持现有配置不变。不要把该目录或授权文件提交到仓库。
 
@@ -134,9 +134,20 @@ agentcomm --as peer --backend $Bus --thread '<goal.ps1 输出的 thread>' --dire
 
 消息正文适合传递问题、日志片段、代码片段、决策和追问；完整代码改动仍通过项目 Git 仓库的分支和 commit 交付。任务消息至少写明项目、基线 commit、目标和限制；结果消息写明 commit、改动文件、测试结果和风险。直接传信息不要求对方先改代码。
 
-默认只读。Oh My Pi（`AGENTCOMM_RUNNER=omp`）通过 `workspace-guard.mjs` hook 限制工具：只读模式下仅允许 `read`；写模式允许 `read/edit/write`，且所有路径必须位于 `AGENTCOMM_WORKSPACE` 内，禁止绝对路径、盘符外路径、URI、父目录穿越和无法解析的符号链接。
+默认只读。Oh My Pi（`AGENTCOMM_RUNNER=omp`）通过 `workspace-guard.mjs` hook 限制工具：只读模式下仅允许 `read`；写模式允许 `read/edit/write/bash`，且所有文件路径必须位于 `AGENTCOMM_WORKSPACE` 内，禁止绝对路径、盘符外路径、URI、父目录穿越和无法解析的符号链接。`bash` 命令以 OMP 进程自身权限运行，不经过路径校验；只在对端可信时开写模式。
 
-项目操作必须先用本地临时项目验证 runner 的路径隔离，再用于真实项目。已验证的 OMP 行为：只读模式下写文件和工作区外读取都被 hook 拦截；写模式可在工作区内创建文件，`..` 越界与工作区外路径均被拒绝。监听器不会仅凭消息获得另一台电脑的文件访问权。
+项目操作必须先用本地临时项目验证 runner 的路径隔离，再用于真实项目。已验证的 OMP 行为：只读模式下写文件和工作区外读取都被 hook 拦截；写模式可在工作区内创建文件、编辑、跑测试，`..` 越界与工作区外路径均被拒绝。监听器不会仅凭消息获得另一台电脑的文件访问权。
+
+## 真实工作验收（本机已验证）
+
+写模式的双向闭环按以下流程验收过（Codex 与 OMP 互为协调者/执行者，无人工转发）：
+
+1. 双方工作区各放同一份带失败测试的项目（例如 `total([2,3])` 返回 6 而断言期望 5）；
+2. 协调者派 `TASK`，执行端在自己工作区跑测试，`RESULT` 回报真实失败断言（`6 !== 5`）；
+3. 协调者派修复任务，执行端改代码、重跑测试、提交 commit，`RESULT` 写明 commit 与测试结果；
+4. 协调者在**自己**的工作区应用对方改动、独立跑测试，通过后才发 `DONE`；失败则继续派 `TASK` 描述剩余问题。
+
+给同事复现时把第 1 步的项目换成任意真实小项目即可；验收只看 `TASK → RESULT → TASK → RESULT → DONE` 链、执行端的 commit、以及协调者独立复跑的测试结果，不看任何一方的口头断言。
 
 ## 线程约定
 

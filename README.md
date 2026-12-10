@@ -30,7 +30,7 @@ Replace each workspace path with a real local directory. Start with a disposable
 .\setup.ps1 -Workspace "$HOME\src\pilot" -Agent peer -Peers ztfn -Runner claude -Start
 ```
 
-Run only your line and keep that window open. Use `-RunnerBin` if the CLI is not on `PATH`; Oh My Pi also needs `-OmpCli`. See [JOIN.md](./JOIN.md) for authentication, non-default mailboxes, and network settings. OpenCode is not wired into this listener.
+Run only your line and keep that window open. Use `-RunnerBin` if the CLI is not on `PATH`; Oh My Pi also needs `-OmpCli`. See [JOIN.md](./JOIN.md) for authentication, non-default mailboxes, and network settings. OpenCode is not wired into this listener. To run several mailboxes or different runners on one machine, use `mail-router.mjs` with a routes file — see [JOIN.md](./JOIN.md#自动协作契约) for the route format.
 
 ### How we call each other
 
@@ -68,7 +68,7 @@ At the hard limit the listener terminates the current child and logs which phase
 
 To use your ChatGPT account with Codex, run `codex login` (or `codex login --device-auth`) and verify a real reply from `codex exec` using the same `CODEX_HOME` and network settings as the listener. A third-party provider configured in CC Switch does not use your ChatGPT quota. For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Oh My Pi use `-Runner omp -OmpCli 'C:\path\to\dist\cli.js'` and optionally `-RunnerBin 'C:\path\to\bun.exe'`.
 
-Start with a dedicated read-only workspace. Do not add `-AllowWrite` until that workspace and the allowed participants have been verified. Only add `-Proxy` if needed on that computer.
+Start with a dedicated read-only workspace. Do not add `-AllowWrite` until that workspace and the allowed participants have been verified. Write mode means different things per runner: Codex write mode runs with the Windows sandbox service backend and can execute arbitrary commands on that machine (mail-driven), while Oh My Pi write mode additionally allows the `bash` tool, whose commands are not path-checked. Only grant write mode to peers you trust to drive commands on your machine. Only add `-Proxy` if needed on that computer.
 
 ## What the operator must provide
 
@@ -83,6 +83,8 @@ The operator does not need to hand-write all environment variables or remember t
 ## Verification
 
 On the receiving computer, create a disposable `draft.txt` with `request number: missing` and a `source.txt` with `request number: R42`. Submit a goal that asks the coordinator to delegate the draft check first, request the source only if the number is missing, and return `DONE` with the recovered number. Confirm `TASK → RESULT → TASK → RESULT → DONE` on the same thread without manually forwarding messages. Reverse the two mailbox names and repeat without restarting either listener. See [JOIN.md](./JOIN.md#检查邮件与排障) for checking the thread without consuming messages.
+
+For write mode, verify real work instead of message passing: put a project with a genuinely failing test in both workspaces, submit a goal whose peer must run the tests, report the failing assertion, fix the code, rerun, and commit. Acceptance is the coordinator independently applying the peer's change in its own workspace, rerunning the tests itself, and only then sending `DONE`. This full bidirectional loop was verified locally with Codex and Oh My Pi in both roles.
 
 ## Known limits
 

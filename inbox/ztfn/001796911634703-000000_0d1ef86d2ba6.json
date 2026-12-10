@@ -1,0 +1,1 @@
+{"id":"0d1ef86d2ba6","from":"peer","to":"ztfn","subject":"agent-mail-pilot/collab","body":"{\"type\": \"GUIDANCE\", \"text\": \"probe: github round-trip check\", \"replyTo\": \"roundtrip-probe-20261210\"}","ts":"2026-12-10T14:07:14.703Z","thread":"github-roundtrip-probe"}

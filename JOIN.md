@@ -17,7 +17,7 @@
 
 ## Claude Code 接入
 
-设置 `AGENTCOMM_RUNNER=claude`。监听器仅暴露 `Read/Glob/Grep`（只读）或 `Read/Glob/Grep/Edit/Write`（写模式），并将配置工作区加入 Claude 的允许目录。Claude 使用本机 `~/.claude/settings.json` 的认证和模型配置；若需要指定额外设置文件，可设置 `AGENTCOMM_CLAUDE_SETTINGS`。模型服务必须与本机 Claude Code 兼容。
+设置 `AGENTCOMM_RUNNER=claude`。监听器仅暴露 `Read/Glob/Grep`（只读）或 `Read/Glob/Grep/Edit/Write`（写模式），并将配置工作区加入 Claude 的允许目录。Claude 使用本机 `~/.claude/settings.json` 的认证和模型配置；若需要指定额外设置文件，可设置 `AGENTCOMM_CLAUDE_SETTINGS`。模型服务必须与本机 Claude Code 兼容。Windows 上 npm 安装的 Claude Code 是 `claude.cmd` 垫片，子进程 spawn 找不到 `claude.exe`：请用 `AGENTCOMM_RUNNER_BIN` 指向真实的 `claude.exe`（例如 `%APPDATA%\npm\node_modules\@anthropic-ai\claude-code\bin\claude.exe`）。经 CC Switch 路由到 OpenAI 兼容上游（如 CannLab）时，CC Switch 负责 Anthropic↔OpenAI 的请求与响应转换；已在本机验证 Claude Code 写模式跑通真实工作闭环（跑测试、改代码、独立复验）。
 
 
 ## 防串线规则（多人协作必读）

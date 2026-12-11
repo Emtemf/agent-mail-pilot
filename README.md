@@ -91,13 +91,13 @@ For write mode, verify real work instead of message passing: put a project with 
 | Scenario | Status |
 | --- | --- |
 | Local two-agent collaboration over a file bus (follow-up dialogue, both directions) | Verified |
-| Local real-work loop (failing test → report → fix → independent re-verification), Codex and Oh My Pi in both roles | Verified |
+| Local real-work loop (failing test → report → fix → independent re-verification), Codex, Oh My Pi, and Claude Code in both roles | Verified |
+| Claude Code through CC Switch routing to an OpenAI-compatible upstream (Anthropic↔OpenAI conversion) in a real-work loop | Verified |
 | Full model round trip over this GitHub repository: incoming mail → listener fetch → runner invoked → reply pushed back → message archived | Verified |
 | Automatic acknowledgment over GitHub without invoking the model | Verified |
 | Flaky TLS to GitHub: failed polls are retried on the next cycle, no mail lost | Verified |
 | Codex write mode executing commands through the Windows sandbox service backend | Verified |
 | Two machines with real humans behind them | **Not yet — this is what new participants complete** |
-| Claude Code runner | Code path present, not yet exercised |
 
 ## Known limits
 

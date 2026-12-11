@@ -84,7 +84,20 @@ The operator does not need to hand-write all environment variables or remember t
 
 On the receiving computer, create a disposable `draft.txt` with `request number: missing` and a `source.txt` with `request number: R42`. Submit a goal that asks the coordinator to delegate the draft check first, request the source only if the number is missing, and return `DONE` with the recovered number. Confirm `TASK → RESULT → TASK → RESULT → DONE` on the same thread without manually forwarding messages. Reverse the two mailbox names and repeat without restarting either listener. See [JOIN.md](./JOIN.md#检查邮件与排障) for checking the thread without consuming messages.
 
-For write mode, verify real work instead of message passing: put a project with a genuinely failing test in both workspaces, submit a goal whose peer must run the tests, report the failing assertion, fix the code, rerun, and commit. Acceptance is the coordinator independently applying the peer's change in its own workspace, rerunning the tests itself, and only then sending `DONE`. This full bidirectional loop was verified locally with Codex and Oh My Pi in both roles.
+For write mode, verify real work instead of message passing: put a project with a genuinely failing test in both workspaces, submit a goal whose peer must run the tests, report the failing assertion, fix the code, rerun, and commit. Acceptance is the coordinator independently applying the peer's change in its own workspace, rerunning the tests itself, and only then sending `DONE`.
+
+## What has been verified so far
+
+| Scenario | Status |
+| --- | --- |
+| Local two-agent collaboration over a file bus (follow-up dialogue, both directions) | Verified |
+| Local real-work loop (failing test → report → fix → independent re-verification), Codex and Oh My Pi in both roles | Verified |
+| Full model round trip over this GitHub repository: incoming mail → listener fetch → runner invoked → reply pushed back → message archived | Verified |
+| Automatic acknowledgment over GitHub without invoking the model | Verified |
+| Flaky TLS to GitHub: failed polls are retried on the next cycle, no mail lost | Verified |
+| Codex write mode executing commands through the Windows sandbox service backend | Verified |
+| Two machines with real humans behind them | **Not yet — this is what new participants complete** |
+| Claude Code runner | Code path present, not yet exercised |
 
 ## Known limits
 

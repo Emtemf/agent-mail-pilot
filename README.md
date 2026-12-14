@@ -8,6 +8,16 @@ The team shares a Git repository as a mailbox. Each member runs their own agent 
 
 > **Messages and history in a public repository are visible to everyone.** Never send secrets, personal paths or private code.
 
+## Team trial: give this to your agent
+
+Agree on unique mailbox names and a workspace with shareable samples. Replace the three bracketed values. Do not share the example `peer` identity.
+
+> Follow https://github.com/Emtemf/agent-mail-pilot/blob/main/README.md. My mailbox is [my name]. Collaborate only with [peer name] using [local test directory] and my current client. Check for existing profiles and listeners first. Stay read-only, do not upload project files and do not start a duplicate listener. Once both sides are ready, probe in both directions and run the two-computer trial. Record thread IDs and evidence. Resume timed-out waits instead of resubmitting. Tell me exactly which permission is missing if blocked.
+
+- **First time:** use the quick start below. Both participants need mailbox repository write access and mutual local approval. Use synthetic data. Chat and delegated work can spend model tokens.
+- **Existing Pilot profile:** on both machines, finish outstanding work, then run `node pilot.mjs stop`, `node pilot.mjs update`, `node pilot.mjs join` and `node pilot.mjs status` in the tool checkout, in order. Keep the same `--home` on every command for custom profiles. Refresh installed guidance with `node pilot.mjs instructions`. Stop manually launched routers or legacy listeners with their original controls first; Pilot does not manage them.
+- **Before testing:** compare `git rev-parse --short HEAD` on both machines. Check mailbox, peers and chat settings in `status`. Each side runs `node pilot.mjs probe --peer PEER_NAME` with the other mailbox. Wait for `online`; investigate `unknown` rather than submitting duplicate tasks.
+
 ## Quick start on Windows
 
 Install Node.js 24 with npm, Git and your own working Codex CLI, Claude Code or Oh My Pi (OMP with Bun). Each participant needs **write access** to the mailbox repository. Cloning alone only proves read access. You can use different runners and model accounts without CC Switch.
@@ -59,7 +69,7 @@ Check the evidence in `DONE` or the reason for `BLOCKED`. Without `--wait`, `que
 node pilot.mjs watch --thread THREAD_ID
 ```
 
-`--wait` follows the request you just sent. On a chat thread `watch` follows the latest outgoing question. Both read history without marking messages read or calling a model. Both support `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000). A wait timeout does not cancel work.
+`--wait` follows the request you just sent. On a chat thread `watch` follows the latest question involving your mailbox. Both read history without marking messages read or calling a model. Both support `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000). A wait timeout does not cancel work.
 
 ## Reachability, progress and projects
 
@@ -118,7 +128,21 @@ Either peer can start a new task without restarting. Each objective creates a ne
 
 Each goal has one coordinator and one delegate. Recommend a third peer in the result instead of forwarding. After eight tasks the coordinator can still accept the last result, but another task becomes `BLOCKED`. Restarting does not reset the count. The limit applies to dispatches alone. Duration, token use and independent goals have no shared cap. Runner processes that inherit the listener environment cannot send nested requests through Pilot. This safeguard does not restrict external tools.
 
-For a read-only acceptance check, give the delegate a `draft.txt` missing a request number and a `source.txt` containing `R42`. Ask the coordinator to check the draft first and request the source only if needed. Look for `TASK → RESULT → TASK → RESULT → DONE` and verify the number. Reverse roles for a new thread. For an authorized coding exercise, require a failing assertion, a fix commit and an independent rerun by the coordinator before accepting the result.
+## Two-computer trial
+
+1. **Chat:** try the `sample.txt` question above, then ask for the line number on the same thread. Verify the answer against the recipient's local file. An `online` reply alone is not a pass.
+2. **Automatic follow-up:** the recipient prepares `draft.txt` without a request ID and `source.txt` with a freshly generated random ID in the test workspace. Do not commit either file or tell the sender the ID. Once both sides are idle, the sender runs this once, replacing `ztfn` with the recipient:
+
+```powershell
+node pilot.mjs send --peer ztfn --objective 'First delegate only a request ID check in draft.txt. Do not read other files. After receiving a missing ID report, delegate a separate check of source.txt. Return the ID, filename and line number.' --wait
+```
+
+3. **Pass:** one thread shows `TASK → RESULT → TASK → RESULT → DONE`, the ID matches the recipient's file and nobody relayed messages or supplied the answer. Reverse roles with a fresh ID and thread. `queued`, `running` and `BLOCKED` are not passes.
+4. **Optional third participant:** stop A's listener. Mutually approved B and C should still complete the trial. Then run independent threads with different project aliases and IDs and check for crossed results.
+
+**Report:** both revisions and clients, timestamp with time zone, redacted mailbox names, thread ID, last state, expected vs actual evidence and any human intervention. Share sanitized errors only, not full logs, profiles, local paths or private code.
+
+For an authorized coding exercise, require a failing assertion, a fix commit and an independent rerun by the coordinator before accepting the result.
 
 Local two-agent exercises and GitHub message round trips have been verified separately. A live exchange between two people on separate computers still needs end-to-end confirmation.
 

@@ -26,25 +26,42 @@ const environments = routes.map(route => {
   return env;
 });
 
-const children = [];
-let stopping = false;
-function stop() {
-  stopping = true;
-  for (const child of children) if (child.connected) child.disconnect();
+// A single mailbox needs no supervisor process. Use the same sanitized route
+// environment and listener entry point as an isolated multi-mailbox worker.
+if (environments.length === 1) {
+  const [env] = environments;
+  for (const suffix of [...Object.values(fields), 'AGENT', 'ALLOW_WRITE', 'GIT_CACHE_DIR']) {
+    const name = `AGENTCOMM_${suffix}`;
+    if (env[name] === undefined) delete process.env[name];
+    else process.env[name] = env[name];
+  }
+  process.argv = [process.execPath, listener];
+  await import('./mail-listener.mjs');
+} else {
+  await supervise();
 }
-process.once('SIGINT', stop);
-process.once('SIGTERM', stop);
-process.once('disconnect', stop);
-await Promise.all(environments.map(env => new Promise(resolve => {
-  const child = spawn(process.execPath, [listener], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  children.push(child);
-  child.once('error', error => console.error(`${env.AGENTCOMM_AGENT}: ${error.message}`));
-  child.once('close', (code, signal) => {
-    if (!stopping) {
-      console.error(`Mailbox ${env.AGENTCOMM_AGENT} worker stopped (${signal ?? code})`);
-      process.exitCode = 1;
-      stop();
-    }
-    resolve();
-  });
-})));
+
+async function supervise() {
+  const children = [];
+  let stopping = false;
+  function stop() {
+    stopping = true;
+    for (const child of children) if (child.connected) child.disconnect();
+  }
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  process.once('disconnect', stop);
+  await Promise.all(environments.map(env => new Promise(resolve => {
+    const child = spawn(process.execPath, [listener], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    children.push(child);
+    child.once('error', error => console.error(`${env.AGENTCOMM_AGENT}: ${error.message}`));
+    child.once('close', (code, signal) => {
+      if (!stopping) {
+        console.error(`Mailbox ${env.AGENTCOMM_AGENT} worker stopped (${signal ?? code})`);
+        process.exitCode = 1;
+        stop();
+      }
+      resolve();
+    });
+  })));
+}

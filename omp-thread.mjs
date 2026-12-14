@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
-const idleMs = 30 * 60 * 1000;
-const maxSessions = 8;
+const idleMs = 5 * 60 * 1000;
+const maxSessions = 2;
 
 export function createOmpThreads(binary, args, cwd, timeoutMs) {
   const sessions = new Map();

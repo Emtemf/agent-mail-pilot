@@ -121,7 +121,9 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     const chain = await waitFor(async () => {
       const mails = [...await messages("read", from), ...await messages("read", peer)]
         .filter(mail => mail.thread === goal.thread).map(mail => ({ ...mail, body: JSON.parse(mail.body) }));
-      return mails.some(mail => mail.body.type === "DONE") && mails;
+      // The two mailboxes can be read at different revisions, and a sender
+      // publishes DONE before archiving its incoming RESULT.
+      return mails.length >= 6 && mails.some(mail => mail.body.type === "DONE") && mails;
     });
     assert.equal(chain.length, 6);
     let replyTo = goal.id;
@@ -207,4 +209,55 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   assert.ok(!bobMail.some(mail => mail.thread === unlinked.thread), "An unlinked task must not produce a result");
   assert.ok(!bobMail.some(mail => mail.thread === first.thread && JSON.parse(mail.body).replyTo === late.id), "A stale result must not create another task");
   assert.deepEqual(await messages("inbox", "outsider"), []);
+});
+
+test('single mailbox backs off with unread replies, then archives a receipt without a runner', { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-mail-idle-'));
+  const bus = join(root, 'bus');
+  const config = join(root, 'routes.json');
+  const trace = join(root, 'trace.jsonl');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('AGENTCOMM_')));
+  Object.assign(env, {
+    AGENTCOMM_BACKEND: `git+${pathToFileURL(bus).href}`, AGENTCOMM_CLI: cli,
+    AGENTCOMM_GIT_CACHE_DIR: join(root, 'cache'), AGENTCOMM_NO_AUTO_HOOKS: '1',
+    AGENTCOMM_POLL_MS: '1000', AGENTCOMM_IDLE_POLL_MS: '4000', AGENTCOMM_ALLOW_WRITE: '1',
+  });
+  let child, exited;
+  t.after(async () => {
+    if (child?.connected) child.disconnect();
+    await exited;
+    await rm(root, { recursive: true, force: true, maxRetries: 8 });
+  });
+  await exec('git', ['init', '--bare', bus], { cwd: root, env });
+  await writeFile(config, JSON.stringify([{ mailbox: 'reader', peers: 'writer', runner: 'omp',
+    workspace: '.', ompCli: 'unused.js', chatSince: '2020-01-01T00:00:00Z' }]));
+  async function send(text) {
+    const { stdout } = await exec(process.execPath, [cli, '--backend', env.AGENTCOMM_BACKEND, '--as', 'writer',
+      '--direct', '--json', '--thread', 'test', '--subject', subject, 'send', 'reader', text], { cwd: root, env });
+    return JSON.parse(stdout);
+  }
+  for (const replyTo of ['first', 'second']) await send(JSON.stringify({ type: 'RESPONSE', replyTo, text: 'keep unread' }));
+  child = spawn(process.execPath, [router, config], { cwd: root,
+    env: { ...env, GIT_TRACE2_EVENT: trace.replaceAll('\\', '/') }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  exited = once(child, 'exit');
+  let log = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { log += chunk; });
+  async function until(pattern) {
+    const deadline = Date.now() + 12_000;
+    while (child.exitCode === null && Date.now() < deadline) {
+      if (pattern.test(log)) return;
+      await delay(30);
+    }
+    assert.fail(log);
+  }
+  await until(/"phase":"idle"/);
+  const events = (await readFile(trace, 'utf8')).trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.equal(events.filter(e => e.event === 'cmd_name' && e.name === 'fetch').length, 1);
+  await until(/"nextPollInMs":[234]\d{3}/);
+  const receipt = await send(JSON.stringify({ type: 'CHAT', text: 'ACK' }));
+  await until(new RegExp(`archived ${receipt.id}[^]*"nextPollInMs":(?:1000|[0-9]{1,3})\\b`));
+  assert.doesNotMatch(log, /"phase":"runner"/);
+  const pending = (await exec('git', ['--git-dir', bus, 'ls-tree', '-r', '--name-only', 'refs/heads/agentcomm', '--', 'inbox/reader/'], { cwd: root, env })).stdout;
+  assert.equal(pending.trim().split(/\r?\n/).length, 2);
+  assert.ok(!pending.includes(receipt.id));
 });

@@ -54,7 +54,11 @@ To enable direct questions, launch a read-only Oh My Pi listener with `AGENTCOMM
 
 The listener logs its current phase and a status line every 30 seconds. `peek` checks the mailbox; `log`, `runner`, `send`, and `ack` load thread history, run the model, send the reply, and mark the incoming message read, respectively. Message phases include the thread and message ID; status lines do not contain model output.
 
-`quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure: some runners are silent while working. `output-seen` only means bytes were observed, not that the task made progress. `idle` means the listener is waiting for the next poll.
+`quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure. `output-seen` only means bytes were observed. `idle` means the last check succeeded, `retrying` means it failed. Check `lastInboxCheckAgeMs` for freshness and `archived <id>` for successful acknowledgment.
+
+Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Set `AGENTCOMM_POLL_MS` and `AGENTCOMM_IDLE_POLL_MS` before launch (minimum 1000 ms, idle defaults to twice the active interval). Set both equal for fixed polling. Git inbox and history reads use the per-operation Git timeout. No model runs to check mail.
+
+Oh My Pi keeps up to two recent peer/thread sessions warm for five minutes of inactivity. A later follow-up starts a fresh process with the mail thread history. This idle limit never interrupts a running turn.
 
 Runner calls default to a 30-minute limit, separate from the 3-minute limit per mailbox command. To allow a two-hour runner call:
 

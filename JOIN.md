@@ -95,7 +95,9 @@ $env:AGENTCOMM_ALLOW_WRITE = '0'
 3. 协调者核对结果。需要补充信息、返工或接续任务时再派 `TASK`；满足目标后回 `DONE`，无法继续就回 `BLOCKED`。
 4. 目标结束后监听器仍运行。下一轮可以交换发起方，双方不用改配置。
 
-OMP 监听器为每个对端和邮件线程单独启动一个本机 OMP 会话，线程内续问唤醒该会话；不会注入另一个已经打开的 OMP 窗口。会话空闲 30 分钟、被新线程挤出（最多保留 8 个）或服务重启后，下次来信从该邮件线程历史恢复上下文，而不是接续旧进程。
+OMP 监听器为每个对端和邮件线程单独启动一个本机 OMP 会话，线程内续问唤醒该会话；不会注入另一个已经打开的 OMP 窗口。最多保留最近使用的两个会话。空闲 5 分钟、被新线程挤出或服务重启后，下次来信从邮件线程历史恢复上下文。正在执行的任务不受空闲回收影响。
+
+监听器默认每 15 秒查信。连续 4 次没有可处理来信或连续 3 次取信失败后，间隔调到 30 秒。收到可处理来信后恢复正常频率。启动前可设置 `AGENTCOMM_POLL_MS` 和 `AGENTCOMM_IDLE_POLL_MS`，两者设为相同值即固定频率。`retrying` 表示最近取信失败，`lastInboxCheckAgeMs` 表示上次成功取信距今多久，`archived <id>` 表示该信已归档。
 
 一台机器上要同时接多个执行器时，可运行 `node mail-router.mjs <routes.json>`。配置为 JSON 数组，每项填 `mailbox`、逗号分隔的 `peers`、`runner`（`omp` / `codex` / `claude`）和 `workspace`；可填 `binary`、`allowWrite`，OMP 另填 `ompCli`，启用普通聊天时填 `chatSince`。相对工作区和 OMP CLI 路径以配置文件所在目录为准。邮箱名须唯一；来信不能指定或覆盖本机执行器。所有邮箱共用 `AGENTCOMM_BACKEND`，每个邮箱由独立 worker 处理。
 

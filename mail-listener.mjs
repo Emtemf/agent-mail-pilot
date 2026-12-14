@@ -9,6 +9,8 @@ import { createOmpThreads } from "./omp-thread.mjs";
 const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
 const agent = process.env.AGENTCOMM_AGENT;
 const pollMs = readDuration("AGENTCOMM_POLL_MS", 15_000);
+const idlePollMs = readDuration("AGENTCOMM_IDLE_POLL_MS", Math.min(2 * pollMs, 2_147_483_647));
+if (idlePollMs < pollMs) throw new Error("AGENTCOMM_IDLE_POLL_MS must be at least AGENTCOMM_POLL_MS");
 const runnerTimeoutMs = readDuration("AGENTCOMM_RUNNER_TIMEOUT_MS", 1_800_000);
 const mailTimeoutMs = readDuration("AGENTCOMM_MAIL_TIMEOUT_MS", 180_000);
 const statusMs = readDuration("AGENTCOMM_STATUS_MS", 30_000);
@@ -24,10 +26,12 @@ const subject = "agent-mail-pilot/collab";
 const chatIntakeSince = process.env.AGENTCOMM_CHAT_INTAKE_SINCE;
 const chatCutoff = Date.parse(chatIntakeSince);
 const decisions = new Set(["TASK", "DONE", "BLOCKED"]);
-let running = false;
+let nextPollAt;
+let emptyPolls = 0;
+let pollFailures = 0;
 let activeProcess;
 let lastInboxCheck;
-let gitHistory;
+let gitBackend;
 let runOmpThread;
 
 
@@ -52,7 +56,8 @@ function reportStatus() {
     };
   } else {
     status = {
-      phase: running ? "between-stages" : "idle",
+      phase: nextPollAt === undefined ? "between-stages" : pollFailures ? "retrying" : "idle",
+      pollFailures, nextPollInMs: nextPollAt === undefined ? null : Math.max(0, Math.ceil(nextPollAt - now)),
       lastInboxCheckAgeMs: lastInboxCheck === undefined ? null : Math.floor(now - lastInboxCheck),
     };
   }
@@ -114,7 +119,7 @@ function runProcess(binary, args, input, phase, timeoutMs, message, completed = 
       clearTimeout(deadline);
       resolve({ code, signal });
     }));
-    void closed.then(() => { activeProcess = undefined; });
+    void closed.then(() => { if (activeProcess === progress) activeProcess = undefined; });
     Promise.race([settled.then(() => "settled"), closed.then(({ code, signal }) => {
       if (progress.timedOut) throw new Error(`${phase} timed out after ${timeoutMs}ms`);
       if (!progress.settled && (code !== 0 || processError)) throw new Error(`${phase} failed: ${stderr.trim() || processError?.message || `exit ${signal ?? code}`}`);
@@ -223,6 +228,28 @@ async function respondToChat(message, body, peer) {
 }
 
 
+async function gitSnapshot(prefix, bodies) {
+  if (!gitBackend) {
+    const { createBackend } = await import(pathToFileURL(join(dirname(cli), "index.js")).href);
+    gitBackend = await createBackend(backend);
+  }
+  return (await gitBackend.snapshot(prefix, { bodies })).bodies;
+}
+
+async function peekInbox() {
+  if (!backend.startsWith("git+")) return JSON.parse(await runMail("peek"));
+  // CLI peek fetches once for the list and again for every unread message.
+  const bodies = await gitSnapshot(`inbox/${agent}/`, key => key.endsWith(".json"));
+  const messages = [];
+  for (const bytes of bodies.values()) {
+    try {
+      const mail = JSON.parse(bytes.toString("utf8"));
+      if (mail?.to === agent) messages.push(mail);
+    } catch { /* Leave malformed mail unread, as agentcomm peek does. */ }
+  }
+  return messages;
+}
+
 async function readHistory(message, peer) {
   if (!backend.startsWith("git+")) {
     return JSON.parse(await runMail("log", ["--limit", String(Number.MAX_SAFE_INTEGER)], {
@@ -235,16 +262,10 @@ async function readHistory(message, peer) {
   activeProcess = { phase: "log", message, startedAt: performance.now() };
   reportStatus();
   try {
-    if (!gitHistory) {
-      const { createBackend } = await import(pathToFileURL(join(dirname(cli), "index.js")).href);
-      gitHistory = await createBackend(backend);
-    }
     const recipients = new Set([agent, peer]);
-    const { bodies } = await gitHistory.snapshot("", {
-      bodies(key) {
-        const [box, recipient] = key.split("/", 2);
-        return (box === "inbox" || box === "read") && recipients.has(recipient) && key.endsWith(".json");
-      },
+    const bodies = await gitSnapshot("", key => {
+      const [box, recipient] = key.split("/", 2);
+      return (box === "inbox" || box === "read") && recipients.has(recipient) && key.endsWith(".json");
     });
     const matching = [];
     for (const [key, bytes] of bodies) {
@@ -336,11 +357,16 @@ async function handle(message, body, peer) {
 }
 
 async function poll() {
-  if (running) return;
-  running = true;
+  const started = performance.now();
+  nextPollAt = undefined;
+  let handled = false;
   try {
-    const messages = JSON.parse(await runMail("peek"));
+    activeProcess = { phase: "peek", startedAt: started };
+    const messages = await peekInbox();
+    activeProcess = undefined;
     lastInboxCheck = performance.now();
+    if (pollFailures) console.log(`[${new Date().toISOString()}] inbox recovered after ${pollFailures} failed polls`);
+    pollFailures = 0;
     for (const incoming of messages) {
       if (incoming.to !== agent || !isName(incoming.id)) continue;
       const body = readEnvelope(incoming) ?? readPlainChat(incoming);
@@ -351,19 +377,34 @@ async function poll() {
       const peer = body.type === "GOAL" ? body.peer : incoming.from;
       if (!allowedPeers.has(peer) || (body.type === "GOAL" && incoming.from !== agent)) continue;
       const message = hasThread ? incoming : { ...incoming, thread: incoming.id };
+      handled = true;
       try {
         console.log(`[${new Date().toISOString()}] received ${body.type} ${message.id} in ${message.thread}`);
         if (chat && /^(?:ACK|已读|收到)[.!。！]?$/i.test(body.text.trim())) {
           console.log(`[${new Date().toISOString()}] acknowledged by ${peer} in ${message.thread} (${message.id})`);
         } else if (chat) await respondToChat(message, body, peer);
         else await handle(message, body, peer);
-        await runMail("ack", [message.id], { message });
+        const receipt = JSON.parse(await runMail("ack", [message.id], { message }));
+        if (!receipt.acked.includes(message.id)) throw new Error("Mail not archived");
+        console.log(`[${new Date().toISOString()}] archived ${message.id} in ${message.thread}`);
       } catch (error) {
         console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${error.message}`);
       }
     }
-  } catch (error) { console.error(`[${new Date().toISOString()}] inbox poll failed: ${error.message}`); }
-  finally { running = false; }
+    // Replies left for the operator and unapproved mail do not keep polling hot.
+    emptyPolls = handled ? 0 : emptyPolls + 1;
+  } catch (error) {
+    activeProcess = undefined;
+    emptyPolls = 0;
+    pollFailures++;
+    console.error(`[${new Date().toISOString()}] inbox poll failed: ${error.message}`);
+  }
+  const interval = emptyPolls >= 4 || pollFailures >= 3 ? idlePollMs : pollMs;
+  // Count fetch time toward the interval, without spinning on slow or failed reads.
+  const delay = Math.max(1000, interval - (performance.now() - started));
+  nextPollAt = performance.now() + delay;
+  setTimeout(poll, delay);
+  if (handled || emptyPolls === 1 || emptyPolls === 4 || pollFailures === 1) reportStatus();
 }
 
 async function listen() {
@@ -383,10 +424,9 @@ async function listen() {
   }
 
   console.log(`Workspace: ${workspace} (${allowWrite ? "write enabled" : "read-only"})`);
-  console.log(`Mail listener: runner=${runner}, agent=${agent}, peers=${[...allowedPeers].join(",")}, poll=${pollMs}ms, backend=${backend}`);
+  console.log(`Mail listener: runner=${runner}, agent=${agent}, peers=${[...allowedPeers].join(",")}, poll=${pollMs}ms, idlePoll=${idlePollMs}ms, backend=${backend}`);
   setInterval(reportStatus, statusMs).unref();
   await poll();
-  setInterval(poll, pollMs);
 }
 
 process.env.AGENTCOMM_NO_AUTO_HOOKS = "1";

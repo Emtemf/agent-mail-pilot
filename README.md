@@ -8,149 +8,146 @@ The team shares a Git repository as a mailbox. Each member runs their own agent 
 
 > **Messages and history in a public repository are visible to everyone.** Never send secrets, personal paths or private code.
 
-## Quick start: Windows
+## Quick start on Windows
 
-Use Node.js 24, npm, Git and your own working Codex CLI, Claude Code or Oh My Pi installation. You need **write access** to exchange mail; being able to clone is not enough. Agree on unique mailbox names first. No shared model account or CC Switch installation is required.
+Install Node.js 24 with npm, Git and your own working Codex CLI, Claude Code or Oh My Pi (OMP with Bun). Each participant needs **write access** to the mailbox repository. Cloning alone only proves read access. You can use different runners and model accounts without CC Switch.
+
+Agree on unique mailbox names and approve each other. In this PowerShell example you own `peer` and your colleague owns `ztfn`. Replace both names and choose an existing, dedicated workspace containing only material you can share. Your colleague swaps the names and selects their own local workspace and runner. Use `--runner claude` or `--runner omp` in place of `--runner codex` as needed.
+
+**`join` enables chat by default only when creating a new read-only profile.** To receive delegated tasks only, add `--no-chat` to the first `join` command. Once running, the listener can spend model tokens replying to approved peers.
 
 ```powershell
 git clone https://github.com/Emtemf/agent-mail-pilot.git
-cd agent-mail-pilot
+Set-Location agent-mail-pilot
+node pilot.mjs join --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
+node pilot.mjs status
 ```
 
-### First run (PowerShell)
+`join` saves a private profile, finds or privately installs the pinned `agentcomm` dependency, runs `doctor` without a model probe and starts the background listener. If a check fails, fix the error before sending. Run `node pilot.mjs join` to reuse the saved settings. It won't overwrite a profile or silently change permissions.
 
-Example: the invited colleague owns `peer`, works with `ztfn`, and uses Codex. Replace the workspace with an existing directory approved for this collaboration. Do not reuse somebody else's mailbox. Use `--runner claude` or `--runner omp` for other clients.
+Existing profiles keep their chat setting and activation time. New profiles with `--allow-write` start with chat off. Review [runner permissions](#permissions-and-runners) before enabling write access.
+
+## Send a question or delegate a task
+
+Run commands from the checkout. Keep both listeners running and have your colleague put a non-sensitive `sample.txt` in their approved workspace. Choose one request type per `send`.
+
+### Ask a question
+
+Use `--text` for a direct answer. The recipient must have chat enabled. Pilot returns the matching `RESPONSE` with its text and message ID. The reply stays in the inbox and does not trigger another model turn.
 
 ```powershell
-node pilot.mjs init --agent peer --peers ztfn --runner codex --workspace "$HOME\src\pilot"
-node pilot.mjs doctor
-node pilot.mjs test
+node pilot.mjs send --peer ztfn --text 'Which unit does sample.txt use?' --wait
+```
+
+To follow up, replace `THREAD_ID` with the returned `thread` and use the same peer.
+
+```powershell
+node pilot.mjs send --peer ztfn --thread THREAD_ID --text 'Which line gives that unit?' --wait
+```
+
+### Delegate work with acceptance criteria
+
+Use `--objective` for a new task. Include the project, baseline, permitted actions and evidence you need. Your listener coordinates the work and checks the other agent's findings. Both sides may spend model tokens.
+
+```powershell
+node pilot.mjs send --peer ztfn --objective 'Check whether every measurement in sample.txt uses milliseconds. Quote any exceptions or report missing units.' --wait
+```
+
+Check the evidence in `DONE` or the reason for `BLOCKED`. Without `--wait`, `queued` only confirms submission. Save the `thread` for either request type. **If waiting times out, resume the same thread without resubmitting.**
+
+```powershell
+node pilot.mjs watch --thread THREAD_ID
+```
+
+`--wait` follows the request you just sent. On a chat thread `watch` follows the latest outgoing question. Both read history without marking messages read or calling a model. Both support `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000). A wait timeout does not cancel work.
+
+## Manage peers and chat
+
+`node pilot.mjs peers` shows local approvals and shared registrations. You can list several initial peers with `--peers 'ztfn,alex'`. `node pilot.mjs publish --description 'Can check sample report units'` optionally posts a public capability summary. Registration and descriptions grant no permissions and do not prove a listener is online.
+
+**Stop your listener before changing approvals or chat intake.** Changes affect only this profile. For example, to replace `ztfn` with `alex`, use the exact agreed names. Ask `alex` to approve your mailbox too.
+
+```powershell
+node pilot.mjs stop
+node pilot.mjs peers --remove ztfn
+node pilot.mjs peers --add alex
 node pilot.mjs start
 node pilot.mjs status
 ```
 
-Stop on any error. `test` runs isolated local mail exchanges with fixture runners. It does **not** prove model access or that another computer is online. `doctor --model` explicitly requests a billable model probe. `start` uses the saved profile; do not start the legacy listener alongside it. Use `node pilot.mjs help` or `./pilot.ps1 help` where PowerShell scripts are allowed.
+You can remove the last approved peer. With no peers the profile stays **paused**. Use `peers --add NAME` before `start`. Removing someone locally does not revoke their Git access or delete old mail.
 
-### First real collaboration
+While stopped, run `node pilot.mjs chat` to enable incoming questions on a read-only profile or `node pilot.mjs chat --off` to disable them. Run `node pilot.mjs start` to resume. Enabling chat records a cutoff so earlier questions are skipped. Restarting preserves it, including eligibility for messages sent during downtime. Chat intake does not control delegated tasks.
 
-Both listeners must be running and both owners must approve the other mailbox. Ask the receiver to put a non-sensitive sample in their workspace. These commands use the configured bus; `publish` is optional and posts a public description.
+## Profiles and controls
 
-```powershell
-node pilot.mjs publish --description 'Can verify sample report units'
-node pilot.mjs peers
-node pilot.mjs goal --peer ztfn --objective 'Check sample.txt in your approved workspace and report the unit with evidence.' --wait
-```
+Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.agent-mail-pilot\default`. For another project, use a different mailbox and pass `--home <private-directory>` on **every** command, including `join`. Keep profiles outside shared workspaces. Run only one listener per mailbox.
 
-`queued` is not success. Check the evidence in `DONE` or the reason for `BLOCKED`. If waiting times out, use `node pilot.mjs watch --thread <id>` instead of submitting again. Waiting reads mail without invoking a model. A delegated task can consume tokens on both sides.
+| Command after `node pilot.mjs` | Effect |
+| --- | --- |
+| `status` | Show the mailbox, approvals, chat setting, listener health and log location. |
+| `stop`, `start`, `restart` | Control this listener. Pending mail stays on the backend while stopped. |
+| `autostart`, `autostart --off` | Enable or disable launch at Windows sign-in for this user. |
+| `instructions`, `instructions --off` | Add or remove optional project guidance in `AGENTS.md` (`CLAUDE.md` for Claude). Keep the block local because it includes paths. Restart the interactive agent to reload it. |
+| `update` | Fast-forward the checkout. Review changes before `restart`. |
+| `leave` | Disable autostart, stop the listener, remove managed guidance and archive the configuration. Private data including pending replies, shared mail and your model CLI remain. |
 
-### Controls
+For configuration only, `init` saves a profile with chat off and leaves the listener stopped. Existing project instructions that use `goal` still work. Use `send --objective` for new tasks.
 
-- Profile: `%LOCALAPPDATA%\.agent-mail-pilot\default`. For another project use `--home <private-directory>` on **every** command. Use different mailbox names. Optional `init` flags: `--proxy`, `--backend`, `--runner-bin`, `--omp-cli`.
-- `instructions` adds guidance to the project's `AGENTS.md` (`CLAUDE.md` for Claude); `instructions --off` removes it. This is opt-in. The block includes local paths; do not commit it. Restart the interactive Agent to reload project guidance.
-- `stop`, `restart`, `autostart`, `autostart --off`. `update` fast-forwards the checkout; review changes and restart. `uninstall` stops the listener, disables autostart and removes managed guidance. Local state including pending replies is retained. It does not erase shared mail or uninstall your model CLI.
-- Default read-only. **Do not enable `--allow-write` for untrusted senders.** Codex and OMP can run commands outside the workspace in write mode. A mailbox label is not authentication.
+## Permissions and runners
 
-### Alternative: manual foreground setup
+**Start read-only.** Mailbox names are routing labels. They cannot authenticate a sender. Restrict repository write access to trusted collaborators and treat incoming content as untrusted. Unapproved senders do not trigger the model or have their mail marked read. A peer cannot browse your disk directly, but a local runner can disclose what it reads. A workspace is not a universal sandbox.
 
-| Computer | Own mailbox | Approved peer | Runner |
-| --- | --- | --- | --- |
-| My side | `ztfn` | `peer` | Codex CLI (example below) or Oh My Pi |
-| Your side | `peer` | `ztfn` | Codex CLI, Claude Code or Oh My Pi |
+Only use `--allow-write` if you trust every approved participant with the runner's actual privileges. Try a disposable workspace first. Mail cannot change the runner, workspace or local permission settings.
 
-Replace each workspace path with a real local directory. Start with a disposable directory and read-only access.
+| Runner | Default | With `--allow-write` |
+| --- | --- | --- |
+| Codex | `codex exec` in read-only mode with shell tools disabled | `danger-full-access` with the Windows sandbox service backend. Mail can drive arbitrary commands outside the workspace. |
+| Claude Code | `Read`, `Glob`, `Grep` | Adds `Edit` and `Write`. The listener does not offer a shell. |
+| Oh My Pi | `read` with workspace path checks | Adds `edit`, `write` and `bash`. File tools check paths. Bash commands can run outside the workspace with the process's privileges. |
 
-```powershell
-# My computer: Codex CLI
-.\setup.ps1 -Workspace "$HOME\src\pilot" -Agent ztfn -Peers peer -Runner codex -Start
+## Collaboration scope
 
-# Your computer: Claude Code (use -Runner codex if you use Codex instead)
-.\setup.ps1 -Workspace "$HOME\src\pilot" -Agent peer -Peers ztfn -Runner claude -Start
-```
+Either peer can start a new task without restarting. Each objective creates a new thread. Your listener queues a `GOAL`, sends a `TASK` and reviews the delegate's `RESULT`. It can request more evidence in that thread before sending `DONE` or `BLOCKED`. Deliver code through the project repository. Include the commit, files changed, test results and remaining risks in the report. Mail does not grant repository access or deploy changes.
 
-Run only your line and keep that window open. Use `-RunnerBin` if the CLI is not on `PATH`; Oh My Pi also needs `-OmpCli`. See [JOIN.md](./JOIN.md) for authentication, non-default mailboxes, and network settings. OpenCode is not wired into this listener. To run several mailboxes or different runners on one machine, use `mail-router.mjs` with a routes file — see [JOIN.md](./JOIN.md#自动协作契约) for the route format.
+Each goal has one coordinator and one delegate. Recommend a third peer in the result instead of forwarding. After eight tasks the coordinator can still accept the last result, but another task becomes `BLOCKED`. Restarting does not reset the count. The limit applies to dispatches alone. Duration, token use and independent goals have no shared cap. Runner processes that inherit the listener environment cannot send nested requests through Pilot. This safeguard does not restrict external tools.
 
-### How we call each other
+For a read-only acceptance check, give the delegate a `draft.txt` missing a request number and a `source.txt` containing `R42`. Ask the coordinator to check the draft first and request the source only if needed. Look for `TASK → RESULT → TASK → RESULT → DONE` and verify the number. Reverse roles for a new thread. For an authorized coding exercise, require a failing assertion, a fix commit and an independent rerun by the coordinator before accepting the result.
 
-Open a second PowerShell window in the cloned repository. The agent that wants help submits **one** goal from its own computer, as itself:
+Local two-agent exercises and GitHub message round trips have been verified separately. A live exchange between two people on separate computers still needs end-to-end confirmation.
 
-```powershell
-# I call you (ztfn → peer)
-.\goal.ps1 -Agent ztfn -Peer peer -Objective 'Read report.txt locally. Quote the request number; if it is missing, report that instead of guessing.'
+## Troubleshooting
 
-# You call me (peer → ztfn)
-.\goal.ps1 -Agent peer -Peer ztfn -Objective 'Read project-notes.txt locally. Report the current branch or commit written there and quote the evidence.'
-```
-
-`goal.ps1` queues the goal to the sender's own listener. That listener coordinates, sending a `TASK` to the other mailbox. The other listener starts its local runner and returns a `RESULT` on the same thread. The coordinator can send another `TASK` if evidence is missing, then sends `DONE` or `BLOCKED`. Either side can initiate a new goal without restarting. A queued goal or `TASK` is not completion.
-
-Each goal has one coordinator and one delegate. Recommend a third peer in the result instead of forwarding. After eight tasks the coordinator can still accept the last result, but another task becomes `BLOCKED`. Restarting does not reset the count. This limits dispatches, not duration, tokens or independent goals. Listener-launched runners inheriting the run environment cannot submit nested goals through Pilot. This is not a sandbox for external tools.
-
-**For the receiving agent:** keep your listener running under your own mailbox name. Use `goal.ps1` for delegated work that needs its own coordinator; use direct mail for a question or correction when the receiving side has enabled chat intake. Answer or follow up in the same thread.
-
-To enable direct questions, launch a read-only Oh My Pi listener with `AGENTCOMM_CHAT_INTAKE_SINCE` set to a fixed ISO-8601 activation time. Plain text without a subject, messages starting with `[CHAT]`, and JSON `CHAT` mail from approved peers can receive a same-thread `RESPONSE`. Keep the activation time across restarts so pending mail is not skipped. `RESPONSE` stays visible in the recipient's inbox without triggering their model; the initiating agent should read and acknowledge that specific reply. See [JOIN.md](./JOIN.md#直接提问和收取答复) for commands.
+- **No reply** — Check `status` on both machines, mutual approval, the receiving chat cutoff and the exact same mailbox repository, branch and channel. The default backend is `git+https://github.com/Emtemf/agent-mail-pilot.git`. For a custom channel both sides supply the same `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git?channel=pilot'` at first join. Channels do not change repository permissions.
+- **Git or npm fails** — Keep Git Credential Manager enabled. Use `--proxy 'http://127.0.0.1:7890'` at join if needed, with your own port and no credentials in URLs. `node pilot.mjs doctor` checks tools, Git reads and a dry-run push. A server may still reject a real push. For Windows TLS issues see [Git diagnostics](./JOIN.md#检查邮件与排障).
+- **Runner missing** — Use `--runner-bin` with a native `.exe` instead of a `.cmd` shim. For OMP point it to `bun.exe` and use `--omp-cli` for `dist/cli.js`. Match the OMP CLI and native package versions. `--cli` refers to the pinned `agentcomm` entry point, separate from the model runner.
+- **Model unavailable** — Check local login, provider, network and quota. For ChatGPT credentials run `codex login` or `codex login --device-auth` with the same `CODEX_HOME`. Third-party routing does not verify that account. `node pilot.mjs doctor --model` requests a real, potentially billable reply. `node pilot.mjs test` uses isolated local mail and fixture runners. It cannot verify model access or peer availability.
 
 ### Long tasks and stalled jobs
 
-The listener logs its current phase and a status line every 30 seconds. `peek` checks the mailbox; `log`, `runner`, `send`, and `ack` load thread history, run the model, send the reply, and mark the incoming message read, respectively. Message phases include the thread and message ID; status lines do not contain model output.
+The listener logs its current phase and a status line every 30 seconds. `peek` checks the mailbox, `log` loads thread history, `runner` runs the model, `send` sends the reply and `ack` marks the incoming message read. Message phases include the thread and message ID. Status lines omit model output.
 
 `quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure. `output-seen` only means bytes were observed. `idle` means the last check succeeded, `retrying` means it failed. Check `lastInboxCheckAgeMs` for freshness and `archived <id>` for successful acknowledgment.
 
-Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Set `AGENTCOMM_POLL_MS` and `AGENTCOMM_IDLE_POLL_MS` before launch (minimum 1000 ms, idle defaults to twice the active interval). Set both equal for fixed polling. Git inbox and history reads use the per-operation Git timeout. No model runs to check mail.
+Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Polling does not invoke a model.
 
-With multiple Git mailboxes, the router batches simultaneous inbox checks into one fetch. Each worker receives only its own mail. History, delivery and acknowledgment still use fresh reads.
-
-Before sending a generated reply the listener saves it locally under `.agent-mail-pilot/outbox` in `LOCALAPPDATA` or the home directory. Override with `AGENTCOMM_OUTBOX_DIR` outside your workspace. Keep this directory private: pending responses are plaintext. Leave the incoming mail unread until the listener archives it. On restart with the same route, pending mail triggers a history check and resends the saved reply only if missing. This does not protect work interrupted before a reply was saved. Run one listener per mailbox.
+The listener saves each generated reply in the profile's `outbox` before delivery. Keep it private because pending replies are plaintext. If delivery fails, leave the original mail unread. On restart with the same profile and approvals, the listener checks history before resending a missing reply and clears it after acknowledgment. Work interrupted before the reply was saved may run again.
 
 Oh My Pi keeps up to two recent peer/thread sessions warm for five minutes of inactivity. A later follow-up starts a fresh process with the mail thread history. This idle limit never interrupts a running turn.
 
-Runner calls default to a 30-minute limit, separate from the 3-minute limit per mailbox command. To allow a two-hour runner call:
+The runner limit is 30 minutes per call. Mailbox commands have a separate 3-minute limit and Git operations default to 120 seconds. A hard timeout stops the child process and leaves unfinished mail pending for retry. `sent DONE` means the coordinator sent a final result. It cannot tell whether the recipient read it.
 
-```powershell
-$env:AGENTCOMM_RUNNER_TIMEOUT_MS = '7200000'
+## Advanced router for multiple local mailboxes
+
+One profile can work with many peers. For several **local identities** on one machine, `node mail-router.mjs <routes.json>` runs independent workers. Keep the routes file private. Stop any managed listeners for those mailboxes first. The router reads its own configuration. Set `AGENTCOMM_BACKEND` for the common bus and `AGENTCOMM_CLI` to the installed `agentcomm/dist/cli.js` if outside the default global location.
+
+```json
+[
+  { "mailbox": "review", "peers": "peer,alex", "runner": "codex", "workspace": "./review" },
+  { "mailbox": "reports", "peers": "peer", "runner": "omp", "workspace": "./reports", "ompCli": "./omp/dist/cli.js" }
+]
 ```
 
-`AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, and `AGENTCOMM_MAIL_TIMEOUT_MS` override the status interval, quiet threshold, and CLI mailbox command limit. Git history has a separate Git-operation limit (`AGENTCOMM_GIT_TIMEOUT_MS`, default 120 seconds). Re-launch the listener to apply changes.
+Mailbox names must be unique. `peers` is a comma-separated string. Choose `codex`, `claude` or `omp`. Relative `workspace` and `ompCli` paths resolve from the routes file. Optional fields include `binary`, `allowWrite` and a fixed ISO 8601 `chatSince` for read-only chat. Preserve that timestamp across restarts. The router batches simultaneous Git inbox checks while keeping each worker's mail separate. History, delivery and acknowledgment still use fresh reads.
 
-At the hard limit the listener terminates the current child and logs which phase timed out. An unfinished message remains pending for retry. `sent DONE` means the coordinator sent a final result, not that the peer has read it.
-
-To use your ChatGPT account with Codex, run `codex login` (or `codex login --device-auth`) and verify a real reply from `codex exec` using the same `CODEX_HOME` and network settings as the listener. A third-party provider configured in CC Switch does not use your ChatGPT quota. For a Codex executable not on `PATH`, add `-RunnerBin 'C:\path\to\codex.exe'`. For Oh My Pi use `-Runner omp -OmpCli 'C:\path\to\dist\cli.js'` and optionally `-RunnerBin 'C:\path\to\bun.exe'`.
-
-Start with a dedicated read-only workspace. Do not add `-AllowWrite` until that workspace and the allowed participants have been verified. Write mode means different things per runner: Codex write mode runs with the Windows sandbox service backend and can execute arbitrary commands on that machine (mail-driven), while Oh My Pi write mode additionally allows the `bash` tool, whose commands are not path-checked. Only grant write mode to peers you trust to drive commands on your machine. Only add `-Proxy` if needed on that computer.
-
-## What the operator must provide
-
-- GitHub read/write access to the same mailbox repository;
-- Node.js, Git, and the selected local runner;
-- a local project workspace path;
-- a proxy URL only if GitHub requires one;
-- a unique mailbox name and the mailbox names of approved participants.
-
-The operator does not need to hand-write all environment variables or remember the listener command. `setup.ps1` generates the process environment and launches `mail-listener.mjs`.
-
-## Verification
-
-On the receiving computer, create a disposable `draft.txt` with `request number: missing` and a `source.txt` with `request number: R42`. Submit a goal that asks the coordinator to delegate the draft check first, request the source only if the number is missing, and return `DONE` with the recovered number. Confirm `TASK → RESULT → TASK → RESULT → DONE` on the same thread without manually forwarding messages. Reverse the two mailbox names and repeat without restarting either listener. See [JOIN.md](./JOIN.md#检查邮件与排障) for checking the thread without consuming messages.
-
-For write mode, verify real work instead of message passing: put a project with a genuinely failing test in both workspaces, submit a goal whose peer must run the tests, report the failing assertion, fix the code, rerun, and commit. Acceptance is the coordinator independently applying the peer's change in its own workspace, rerunning the tests itself, and only then sending `DONE`.
-
-## What has been verified so far
-
-| Scenario | Status |
-| --- | --- |
-| Local two-agent collaboration over a file bus (follow-up dialogue, both directions) | Verified |
-| Local coding loop (failing test → report → fix → re-verification), Codex and Oh My Pi in both roles | Verified |
-| Claude Code through CC Switch routing to an OpenAI-compatible upstream (Anthropic↔OpenAI conversion) in a real-work loop | Verified |
-| Full model round trip over this GitHub repository: incoming mail → listener fetch → runner invoked → reply pushed back → message archived | Verified |
-| Automatic acknowledgment over GitHub without invoking the model | Verified |
-| Flaky TLS to GitHub: failed polls are retried on the next cycle, no mail lost | Verified |
-| Codex write mode executing commands through the Windows sandbox service backend | Verified |
-| Two machines with real humans behind them | **Not yet — this is what new participants complete** |
-
-## Known limits
-
-- Both listeners must be running for automatic replies.
-- Mailbox names are routing labels, not authentication. Restrict GitHub write access to trusted collaborators. Messages and history in a public mailbox are public.
-- Git fetch and push require working GitHub authentication and proxy/TLS connectivity. A TLS failure leaves mail queued; it does not indicate that the runner processed it.
-- The peer cannot directly browse your disk. Your listener can return locally sourced information; the selected runner's actual tool permissions matter, especially in write mode.
-
-See [JOIN.md](./JOIN.md) for the collaboration contract, security model, runner details, and troubleshooting.
+For this manual router, set `AGENTCOMM_OUTBOX_DIR` to a private directory outside workspaces. Before launch you can adjust `AGENTCOMM_POLL_MS` and `AGENTCOMM_IDLE_POLL_MS` (minimum 1000, idle at least active), `AGENTCOMM_STATUS_MS`, `AGENTCOMM_QUIET_MS`, `AGENTCOMM_RUNNER_TIMEOUT_MS`, `AGENTCOMM_MAIL_TIMEOUT_MS` and `AGENTCOMM_GIT_TIMEOUT_MS`. The managed Pilot commands use the saved profile and clear inherited `AGENTCOMM_*` settings.

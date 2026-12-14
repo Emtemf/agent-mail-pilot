@@ -19,7 +19,7 @@ async function fixture(t, git = false) {
   const dir = join(home, 'mail');
   const backend = git ? `git+${pathToFileURL(dir).href}` : `file://${dir.replaceAll('\\', '/')}`;
   const config = { agent: 'alice', peers: ['bob', 'carol'], workspace: home, cli, backend, runner: 'codex', binary: join(home, 'no-runner') };
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AGENTCOMM_|GIT_)/i.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AGENTCOMM_|GIT_|PILOT_IN_LISTENER$)/i.test(k)));
   Object.assign(env, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(home, 'gitconfig'), GIT_ALLOW_PROTOCOL: 'file',
     AGENTCOMM_NO_AUTO_HOOKS: '1', AGENTCOMM_GIT_CACHE_DIR: join(home, 'fixture-cache') });
   const options = { cwd: home, timeout: 15000, env };
@@ -32,9 +32,79 @@ async function fixture(t, git = false) {
   return { run, read, bus, config, save, dir, options };
 }
 
+test('send --text tracks the latest question across archives and ignores unrelated answers', async t => {
+  const { read, run, bus } = await fixture(t);
+  const send = ['send', '--peer', 'bob', '--text'];
+  const first = await read(...send, 'Which file?');
+  const { thread } = first;
+  const respond = (replyTo, text, overrides) => bus.send({ from: 'bob', to: 'alice', thread, subject,
+    body: JSON.stringify({ type: 'RESPONSE', replyTo, text }), ...overrides });
+  await respond(first.id, 'report.txt');
+  const text = 'Which "commit"?\nPlease give the public URL.';
+  const followup = await read(...send, text, '--thread', thread);
+  const question = (await bus.peek('bob')).find(item => item.id === followup.id);
+  assert.equal(question.from, 'alice');
+  assert.equal(question.thread, thread);
+  assert.equal(question.subject, subject);
+  assert.deepEqual(JSON.parse(question.body), { type: 'CHAT', text });
+  assert.deepEqual(followup, { id: question.id, thread, from: 'alice', peer: 'bob', state: 'queued' });
+  await bus.inbox('bob', { deliver() {} });
+  await respond(question.id, 'wrong sender', { from: 'carol' });
+  await respond(question.id, 'wrong recipient', { to: 'carol' });
+  await respond(question.id, 'wrong subject', { subject: 'unrelated' });
+  await respond(question.id, 'wrong thread', { thread: 'unrelated' });
+  await respond('missing', 'wrong link');
+  const watch = ['watch', '--thread', thread];
+  await assert.rejects(run(...watch, '--timeout-ms', '1200'), { code: 1, stderr: /timed out.*watch --thread/ });
+  const reply = await respond(question.id, 'public link');
+  await bus.inbox('alice', { deliver() {} });
+  assert.deepEqual(await read(...watch, '--timeout-ms', '5000'),
+    { ...followup, state: 'RESPONSE', messageId: reply.id, text: 'public link' });
+  await respond(question.id, 'different answer');
+  await assert.rejects(run(...watch), { code: 1, stderr: /Conflicting replies/ });
+});
+
+test('send --text --wait pins its own question and leaves the response unread', async t => {
+  const { run, bus } = await fixture(t);
+  const waiting = run('send', '--peer', 'bob', '--text', 'Which file?', '--wait', '--timeout-ms', '8000', '--poll-ms', '1000');
+  let progress = '';
+  for await (const chunk of waiting.child.stderr.iterator({ destroyOnReturn: false })) {
+    progress += chunk;
+    if (progress.includes('queued')) break;
+  }
+  const [question] = await bus.peek('bob');
+  const { thread, id } = question;
+  const next = await bus.send({ from: 'alice', to: 'bob', thread, subject,
+    body: JSON.stringify({ type: 'CHAT', text: 'Which revision?' }) });
+  const respond = (replyTo, text) => bus.send({ from: 'bob', to: 'alice', thread, subject,
+    body: JSON.stringify({ type: 'RESPONSE', replyTo, text }) });
+  await respond(next.id, 'latest');
+  const reply = await respond(id, 'report.txt');
+  const result = JSON.parse((await waiting).stdout);
+  assert.deepEqual(result, { id, thread, from: 'alice', peer: 'bob', state: 'RESPONSE', messageId: reply.id, text: 'report.txt' });
+  assert.ok((await bus.peek('alice')).some(mail => mail.id === reply.id));
+});
+
+test('send rejects invalid or nested submissions before writing', async t => {
+  const { run, bus, options } = await fixture(t);
+  const send = ['send', '--peer', 'bob'];
+  await bus.register('outsider', undefined, 'review');
+  await assert.rejects(run('send', '--peer', 'outsider', '--text', 'hi'), { stderr: /approved/ });
+  await assert.rejects(run(...send), { stderr: /--text.*--objective/ });
+  await assert.rejects(run(...send, '--text', 'hi', '--objective', 'verify'), { stderr: /--text.*--objective/ });
+  await assert.rejects(run(...send, '--text', '   '), { stderr: /--text/ });
+  await assert.rejects(run(...send, '--text', 'hi', '--thread', '../other'), { stderr: /--thread/ });
+  await assert.rejects(run(...send, '--objective', 'verify', '--thread', 'existing'), { stderr: /--thread/ });
+  options.env.PILOT_IN_LISTENER = '1';
+  await assert.rejects(run(...send, '--text', 'hi'), { stderr: /Nested/ });
+  await assert.rejects(run(...send, '--objective', 'verify'), { stderr: /Nested/ });
+  delete options.env.PILOT_IN_LISTENER;
+  for (const name of ['alice', 'bob', 'outsider']) assert.deepEqual(await bus.peek(name), []);
+});
+
 test('watch follows only the approved, linked chain across archives and pending mail', async t => {
   const { run, read, bus } = await fixture(t);
-  const goal = await read('goal', '--peer', 'bob', '--objective', 'verify the answer');
+  const goal = await read('send', '--peer', 'bob', '--objective', 'verify the answer');
   assert.equal(goal.state, 'queued');
   const { thread } = goal;
   const [seed] = await bus.peek('alice');
@@ -72,9 +142,9 @@ test('watch follows only the approved, linked chain across archives and pending 
   await assert.rejects(run(...watch), { code: 1, stderr: /Conflicting replies/ });
 });
 
-test('goal --wait reports its receipt and returns BLOCKED without running a model', async t => {
+test('send --objective --wait reports its receipt and returns BLOCKED without running a model', async t => {
   const { run, bus } = await fixture(t);
-  const waiting = run('goal', '--peer', 'bob', '--objective', 'verify', '--wait', '--timeout-ms', '8000', '--poll-ms', '1000');
+  const waiting = run('send', '--peer', 'bob', '--objective', 'verify', '--wait', '--timeout-ms', '8000', '--poll-ms', '1000');
   const blocked = assert.rejects(waiting, error => {
     assert.equal(error.code, 2);
     const result = JSON.parse(error.stdout);
@@ -102,8 +172,8 @@ test('discovery never registers, and an advertised capability does not grant app
   const { peers } = await read('peers');
   assert.equal(peers.find(p => p.name === 'outsider').approved, false);
   assert.equal(peers.find(p => p.name === 'bob').registered, false);
-  await assert.rejects(run('goal', '--peer', 'outsider', '--objective', 'work'), { stderr: /approved/ });
-  await assert.rejects(run('goal', '--peer', 'bob', '--objective', 'work', '--wait', '--poll-ms', '0'), { stderr: /poll-ms/ });
+  await assert.rejects(run('send', '--peer', 'outsider', '--objective', 'work'), { stderr: /approved/ });
+  await assert.rejects(run('send', '--peer', 'bob', '--objective', 'work', '--wait', '--poll-ms', '0'), { stderr: /poll-ms/ });
   await assert.rejects(run('publish', '--description', '   '), { stderr: /description/ });
   assert.deepEqual(await bus.peek('alice'), []);
   assert.equal(await bus.tryGetAgent('alice'), null);
@@ -114,7 +184,7 @@ test('discovery never registers, and an advertised capability does not grant app
 test('local Git snapshot sees pending goals and distinguishes unreachable backend', async t => {
   const { run, read, dir, options, config, save } = await fixture(t, true);
   await exec('git', ['init', '--bare', dir], options);
-  const { thread, id } = await read('goal', '--peer', 'bob', '--objective', 'verify');
+  const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
   await exec(process.execPath, [cli, '--direct', '--as', 'alice', '--backend', config.backend, '--thread', thread,
     '--subject', subject, 'send', 'bob', JSON.stringify({ type: 'DONE', replyTo: id, text: 'verified' })], options);
   assert.equal((await read('watch', '--thread', thread, '--timeout-ms', '8000')).text, 'verified');

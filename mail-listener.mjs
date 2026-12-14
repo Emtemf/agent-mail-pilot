@@ -1,8 +1,8 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from 'node:path';
 import { spawn } from "node:child_process";
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { stat, readdir, readFile } from 'node:fs/promises';
 import { createOmpThreads } from "./omp-thread.mjs";
 import { createOutbox } from './outbox.mjs';
 import { goalChain } from './goal-chain.mjs';
@@ -246,7 +246,36 @@ async function peekInbox() {
   return (await inbox([agent])).get(agent);
 }
 
+async function fileHistory(thread, peer) {
+  const root = resolve(workspace, backend.slice('file://'.length));
+  const history = [];
+  for (const recipient of [agent, peer]) {
+    // An ack moves inbox -> read. List in that order and follow a move
+    // between listing and opening instead of losing the parent of a TASK.
+    const files = new Map();
+    const archive = join(root, 'read', recipient);
+    for (const dir of [join(root, 'inbox', recipient), archive]) {
+      const names = await readdir(dir).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const name of names) if (name.endsWith('.json')) files.set(name, dir);
+    }
+    for (const [name, dir] of files) {
+      const bytes = await readFile(join(dir, name), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT' || dir === archive) throw error;
+        return readFile(join(archive, name), 'utf8');
+      });
+      let mail;
+      try { mail = JSON.parse(bytes); } catch { continue; }
+      if (mail?.to === recipient && mail.thread === thread) history.push([name, mail]);
+    }
+  }
+  return history.sort(([a], [b]) => a.localeCompare(b)).map(([, mail]) => mail);
+}
+
 async function readHistory(message, peer) {
+  if (backend.startsWith('file://')) return fileHistory(message.thread, peer);
   if (!backend.startsWith("git+")) {
     return JSON.parse(await runMail("log", ["--limit", String(Number.MAX_SAFE_INTEGER)], {
       thread: message.thread, message,
@@ -414,7 +443,7 @@ async function listen() {
   if (!["codex", "claude", "omp"].includes(runner)) throw new Error("AGENTCOMM_RUNNER must be codex, claude or omp");
   if (runner === "omp" && !ompCli) throw new Error("Set AGENTCOMM_OMP_CLI to the Oh My Pi CLI JavaScript entry point");
   if (chatIntakeSince && !Number.isFinite(chatCutoff)) throw new Error("AGENTCOMM_CHAT_INTAKE_SINCE must be a valid date");
-  if (chatIntakeSince && (runner !== "omp" || allowWrite)) throw new Error("Chat intake requires a read-only OMP runner");
+  if (chatIntakeSince && allowWrite) throw new Error('Chat intake requires a read-only runner');
   outbox = createOutbox(backend, agent, workspace);
   await outbox.prepare();
   if (runner === "omp") {

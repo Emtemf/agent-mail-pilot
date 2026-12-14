@@ -257,6 +257,7 @@ export async function init(ctx) {
     backend: opts.backend === undefined ? backendDefault : text(opts.backend, '--backend'),
     allowWrite: flag(opts.allowWrite, '--allow-write'),
   };
+  if (ctx.action === 'join' && !config.allowWrite && !opts.noChat) config.chatSince = new Date().toISOString();
   if (opts.proxy !== undefined) config.proxy = text(opts.proxy, '--proxy');
   validateBase(config);
   const paths = locations(ctx);
@@ -264,16 +265,20 @@ export async function init(ctx) {
   Object.assign(config, await selectRunner(opts, paths, env));
   config.cli = await selectCli(ctx, paths, env);
 
+  await saveProfile(home, config);
+  console.log(`Saved ${join(home, 'config.json')}: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} (${config.allowWrite ? 'WRITE ENABLED' : 'read-only'})`);
+  console.log(`Runner: ${config.binary}${config.ompCli ? ` ${config.ompCli}` : ''}\nagentcomm ${pin}: ${config.cli}`);
+  if (config.allowWrite) console.log('Trust all approved peers: write mode may allow commands outside the workspace.');
+  return config;
+}
+
+export async function saveProfile(home, config) {
   const target = join(home, 'config.json');
   const temp = `${target}.${randomUUID()}.tmp`;
   try {
     await writeFile(temp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     await rename(temp, target);
   } finally { await rm(temp, { force: true }); }
-  console.log(`Saved ${target}: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} (${config.allowWrite ? 'WRITE ENABLED' : 'read-only'})`);
-  console.log(`Runner: ${config.binary}${config.ompCli ? ` ${config.ompCli}` : ''}\nagentcomm ${pin}: ${config.cli}`);
-  if (config.allowWrite) console.log('Trust all approved peers: write mode may allow commands outside the workspace.');
-  return config;
 }
 
 async function checkGit(home, env, { remote, ref }) {

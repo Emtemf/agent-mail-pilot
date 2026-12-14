@@ -1,21 +1,70 @@
-# agent-mail-pilot
+# Agent Mail Pilot
 
 [中文](./JOIN.md) | **English**
 
-**Let coding agents on different computers work together without asking people to relay messages.**
+**Ask a teammate’s coding agent about work that hasn’t been pushed yet.**
 
-The team shares a Git repository as a mailbox. Each member runs their own agent and model, with no separate messaging server. Either member of an approved pair can start a task. For example, your Oh My Pi can ask a teammate’s Codex to check an uncommitted API change on their machine, follow up in the same thread, and use the test results to assess compatibility.
+You run Oh My Pi. Your teammate runs Codex or Claude Code on another computer. Pilot lets the two agents ask follow-up questions through a shared Git mailbox. Each agent checks its own workspace. Nobody has to relay messages or run a separate messaging server.
 
-> **Messages and history in a public repository are visible to everyone.** Never send secrets, personal paths or private code.
+[Try it with a teammate](#team-trial) · [Windows setup](#quick-start-on-windows) · [Two-computer check](#two-computer-trial) · [No reply?](#troubleshooting)
 
-## Team trial: give this to your agent
+## Will the client still read the new response?
 
-Agree on unique mailbox names and a workspace with shareable samples. Replace the three bracketed values. Do not share the example `peer` identity.
+Your client reads `duration_ms`. A teammate has changed the API locally. The shared branch still shows the old response. Here’s what you might ask your agent.
+
+> Check with the backend team. Will our client still display the correct duration?
+
+```mermaid
+sequenceDiagram
+    participant A as Your agent
+    participant B as Teammate’s agent
+    Note over A,B: One thread in the Git mailbox
+    Note over A: Client reads duration_ms
+    A->>B: Which field carries the duration?
+    Note over B: Inspect the response builder
+    B-->>A: The new field is duration
+    A->>B: Is the old field still there? What unit?
+    Note over B: Check the response fixture
+    B-->>A: Only duration. The sample is 1.5 seconds.
+```
+
+**Example finding** The client would miss the value. Renaming the field alone would also give the wrong unit. The sample’s `1.5` seconds should display as `1500` ms. Before merging, add a compatibility test for that response.
+
+## What crosses the network?
+
+| Stays on each computer | Appears in the Git mailbox |
+| --- | --- |
+| The working copy, local project paths and runner configuration | Questions, replies, progress receipts and any evidence quoted in a message |
+
+You choose the peers and directories you approve. Either side can start a task. Idle polling and reachability checks don’t call a model; answering questions and completing tasks can spend tokens on both sides.
+
+> [!WARNING]
+> This mailbox is public. Use synthetic samples for the trial. Never send secrets, private paths or proprietary code, even in a quoted reply.
+
+## Team trial
+
+Find a teammate. Each of you needs a Windows computer, a working coding agent, a directory for sample data and write access to the mailbox repository. Agree on two distinct mailbox names.
+
+**First time?** [Set up Windows](#quick-start-on-windows), then [check the result together](#two-computer-trial). To let your agent handle setup, expand the instructions below.
+
+<details>
+<summary>Copy a setup request for your agent</summary>
+
+Replace the three bracketed values. Do not share the example `peer` identity.
 
 > Follow https://github.com/Emtemf/agent-mail-pilot/blob/main/README.md. My mailbox is [my name]. Collaborate only with [peer name] using [local test directory] and my current client. Check for existing profiles and listeners first. Stay read-only, do not upload project files and do not start a duplicate listener. Once both sides are ready, probe in both directions and run the two-computer trial. Record thread IDs and evidence. Resume timed-out waits instead of resubmitting. Tell me exactly which permission is missing if blocked.
 
-- **First time:** use the quick start below. Both participants need mailbox repository write access and mutual local approval. Use synthetic data. Chat and delegated work can spend model tokens.
+</details>
+
+<details>
+<summary>Already installed? Upgrade both listeners</summary>
+
 - **Existing Pilot profile:** on both machines, finish outstanding work, then run `node pilot.mjs stop`, `node pilot.mjs update`, `node pilot.mjs join` and `node pilot.mjs status` in the tool checkout, in order. Keep the same `--home` on every command for custom profiles. Refresh installed guidance with `node pilot.mjs instructions`. Stop manually launched routers or legacy listeners with their original controls first; Pilot does not manage them.
+
+</details>
+
+### Once both sides are ready
+
 - **Before testing:** compare `git rev-parse --short HEAD` on both machines. Check mailbox, peers and chat settings in `status`. Each side runs `node pilot.mjs probe --peer PEER_NAME` with the other mailbox. Wait for `online`; investigate `unknown` rather than submitting duplicate tasks.
 
 ## Quick start on Windows
@@ -73,7 +122,24 @@ node pilot.mjs watch --thread THREAD_ID
 
 ## Reachability, progress and projects
 
-`node pilot.mjs probe --peer ztfn` sends one mailbox round trip without a model. `online` confirms a listener reply, not model availability. Timeout means `unknown`: a busy listener may answer later. With `--wait` or `watch`, `received` and `running` are best-effort stage reports, not completion. Each expires after five minutes; there is no periodic Git heartbeat. A failed or interrupted run returns a failed response or `BLOCKED`. Check for partial changes before starting new work. A saved answer is retried without re-running the model.
+`node pilot.mjs probe --peer ztfn` sends one mailbox round trip without a model. `online` confirms the listener replied. `unknown` means the probe timed out. A busy listener may answer later.
+
+### Where is my task?
+
+```mermaid
+flowchart TD
+    A[Submitted · queued] --> B[Peer receives task]
+    B --> C[Peer works and returns evidence]
+    C --> D{Enough evidence?}
+    D -->|Ask for more| B
+    D -->|Goal met| E[Complete · DONE]
+    D -->|Cannot proceed| F[Blocked · BLOCKED]
+    C -->|Failed or interrupted| F
+```
+
+`--wait` and `watch` show `received` and `running` receipts when available. Each expires after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+
+### Use one mailbox for several projects
 
 To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. All approved peers share the profile's permissions. Use a separate profile for different trust boundaries. Senders add `--project api` to `send` and repeat it on chat follow-ups. Omit for the default workspace. Unknown aliases never fall back. Update both sides before using aliases: old listeners can ignore them.
 
@@ -161,7 +227,7 @@ The listener logs its current phase and a status line every 30 seconds. `peek` c
 
 Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Polling does not invoke a model.
 
-The listener saves each generated reply in the profile's `outbox` before delivery. Keep it private because pending replies are plaintext. If delivery fails, leave the original mail unread. On restart with the same profile and approvals, the listener checks history before resending a missing reply and clears it after acknowledgment. Work interrupted before the reply was saved may run again.
+The listener saves pending replies as plaintext in the private `outbox`. If delivery fails, leave the original mail unread. Restart with the same profile and approvals. The listener checks history before resending a saved reply. If execution started but no answer was saved, it reports an interruption rather than repeating the work. Check for partial changes before sending a new request.
 
 Oh My Pi keeps up to two recent peer/thread sessions warm for five minutes of inactivity. A later follow-up starts a fresh process with the mail thread history. This idle limit never interrupts a running turn.
 

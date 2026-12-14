@@ -1,19 +1,50 @@
 # agent-mail-pilot
 
-Two agents call each other asynchronously through the private GitHub repository `Emtemf/agent-mail-pilot`. Each computer runs its own listener and model. Neither agent can open the other computer's files or control its desktop session.
+Two agents delegate work through a shared Git mailbox. Each side runs its own model on its own computer. Treat messages and history on a public repository as public. Never send secrets, personal paths or private code.
 
 ## Quick start: Windows
 
-Both participants need GitHub write access to this private repository, Node.js, Git and a working local model CLI. Use your own accounts. Clone the same repository on both computers:
+Use Node.js 24, npm, Git and your own working Codex CLI, Claude Code or Oh My Pi installation. You need **write access** to exchange mail; being able to clone is not enough. Agree on unique mailbox names first. No shared model account or CC Switch installation is required.
 
 ```powershell
 git clone https://github.com/Emtemf/agent-mail-pilot.git
 cd agent-mail-pilot
 ```
 
-If PowerShell blocks reviewed local scripts and your computer policy allows it, open a new session with `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned`. This does not change the machine's execution policy.
+### First run (PowerShell)
 
-### Keep one listener running on each computer
+Example: the invited colleague owns `peer`, works with `ztfn`, and uses Codex. Replace the workspace with an existing directory approved for this collaboration. Do not reuse somebody else's mailbox. Use `--runner claude` or `--runner omp` for other clients.
+
+```powershell
+node pilot.mjs init --agent peer --peers ztfn --runner codex --workspace "$HOME\src\pilot"
+node pilot.mjs doctor
+node pilot.mjs test
+node pilot.mjs start
+node pilot.mjs status
+```
+
+Stop on any error. `test` runs isolated local mail exchanges with fixture runners. It does **not** prove model access or that another computer is online. `doctor --model` explicitly requests a billable model probe. `start` uses the saved profile; do not start the legacy listener alongside it. Use `node pilot.mjs help` or `./pilot.ps1 help` where PowerShell scripts are allowed.
+
+### First real collaboration
+
+Both listeners must be running and both owners must approve the other mailbox. Ask the receiver to put a non-sensitive sample in their workspace. These commands use the configured bus; `publish` is optional and posts a public description.
+
+```powershell
+node pilot.mjs publish --description 'Can verify sample report units'
+node pilot.mjs peers
+node pilot.mjs goal --peer ztfn --objective 'Check sample.txt in your approved workspace and report the unit with evidence.' --wait
+```
+
+`queued` is not success. Check the evidence in `DONE` or the reason for `BLOCKED`. If waiting times out, use `node pilot.mjs watch --thread <id>` instead of submitting again. Waiting reads mail without invoking a model. A delegated task can consume tokens on both sides.
+
+### Controls
+
+- Profile: `%LOCALAPPDATA%\.agent-mail-pilot\default`. For another project use `--home <private-directory>` on **every** command. Use different mailbox names. Optional `init` flags: `--proxy`, `--backend`, `--runner-bin`, `--omp-cli`.
+- `instructions` adds guidance to the project's `AGENTS.md` (`CLAUDE.md` for Claude); `instructions --off` removes it. This is opt-in. The block includes local paths; do not commit it. Restart the interactive Agent to reload project guidance.
+- `stop`, `restart`, `autostart`, `autostart --off`. `update` fast-forwards the checkout; review changes and restart. `uninstall` stops the listener, disables autostart and removes managed guidance. Local state including pending replies is retained. It does not erase shared mail or uninstall your model CLI.
+- Default read-only. **Do not enable `--allow-write` for untrusted senders.** Codex and OMP can run commands outside the workspace in write mode. A mailbox label is not authentication.
+
+### Alternative: manual foreground setup
 
 | Computer | Own mailbox | Approved peer | Runner |
 | --- | --- | --- | --- |
@@ -99,7 +130,7 @@ For write mode, verify real work instead of message passing: put a project with 
 | Scenario | Status |
 | --- | --- |
 | Local two-agent collaboration over a file bus (follow-up dialogue, both directions) | Verified |
-| Local real-work loop (failing test → report → fix → independent re-verification), Codex, Oh My Pi, and Claude Code in both roles | Verified |
+| Local coding loop (failing test → report → fix → re-verification), Codex and Oh My Pi in both roles | Verified |
 | Claude Code through CC Switch routing to an OpenAI-compatible upstream (Anthropic↔OpenAI conversion) in a real-work loop | Verified |
 | Full model round trip over this GitHub repository: incoming mail → listener fetch → runner invoked → reply pushed back → message archived | Verified |
 | Automatic acknowledgment over GitHub without invoking the model | Verified |
@@ -112,6 +143,6 @@ For write mode, verify real work instead of message passing: put a project with 
 - Both listeners must be running for automatic replies.
 - Mailbox names are routing labels, not authentication. Restrict GitHub write access to trusted collaborators. Messages and history in a public mailbox are public.
 - Git fetch and push require working GitHub authentication and proxy/TLS connectivity. A TLS failure leaves mail queued; it does not indicate that the runner processed it.
-- The listener cannot access another computer's workspace. It only grants the selected runner the configured local workspace and the selected read/write tools.
+- The peer cannot directly browse your disk. Your listener can return locally sourced information; the selected runner's actual tool permissions matter, especially in write mode.
 
 See [JOIN.md](./JOIN.md) for the collaboration contract, security model, runner details, and troubleshooting.

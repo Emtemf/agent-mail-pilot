@@ -142,6 +142,18 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     });
     assert.equal(JSON.parse(replies[1].body.text).unit, "seconds");
     assert.deepEqual(JSON.parse(replies[4].body.text), evidence[peer]);
+    if (transport === 'git') {
+      const home = join(root, `${from}-profile`);
+      await mkdir(home);
+      await writeFile(join(home, 'config.json'), JSON.stringify({ agent: from, peers: [peer], cli,
+        backend: env.AGENTCOMM_BACKEND, runner: 'omp', binary: process.execPath, ompCli: runner,
+        workspace: join(root, from), allowWrite: false }));
+      const pilot = fileURLToPath(new URL('./pilot.mjs', import.meta.url));
+      const result = await exec(process.execPath, [pilot, 'watch', '--home', home, '--thread', goal.thread,
+        '--timeout-ms', '10000', '--poll-ms', '1000'], { cwd: root, env, timeout: 15000 });
+      assert.match(result.stdout, /DONE/);
+      assert.ok(result.stdout.includes(String(evidence[peer].duration)));
+    }
     return { thread: goal.thread, firstTask: replies[0].id };
   }
 

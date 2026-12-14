@@ -33,11 +33,13 @@
 
 ## 启动示例
 
-按 [README 快速开始](./README.md#quick-start-windows) 启动。直接运行监听器时，设置 `AGENTCOMM_AGENT`、`AGENTCOMM_ALLOWED_PEERS`、`AGENTCOMM_WORKSPACE` 和本机 runner；不同项目如果需要不同授权，应使用不同邮箱和工作区。
+新用户按 [README 快速开始](./README.md#quick-start-windows) 操作，先 `node pilot.mjs init` 保存配置，再 `doctor`、`test`、`start`、`status`。`doctor --model` 会实际调用模型。先约定独立邮箱，不能借用已登记的其他人身份。已有 `setup.ps1` 监听器时不要重复启动。
+
+`node pilot.mjs peers` 查看登记信息，`publish --description '公开能力摘要'` 主动发布，不要包含私有目录、源码或密钥。对方描述不等于授权。`goal --peer 对方邮箱 --objective '目标和验收条件' --wait` 提交一次并跟踪结果；等待超时用 `watch --thread 线程号` 接着看，不重复提交。可选 `instructions` 把协作说明加入本机项目指令，`instructions --off` 移除。不同项目使用不同的 `--home` 和邮箱。
 
 默认双方都使用 `git+https://github.com/Emtemf/agent-mail-pilot.git`。如果双方约定专用分支或频道，把**同一** `-Backend` 传给两边的 `setup.ps1` 和提交目标时的 `goal.ps1`；少传一处就会投到另一个邮箱空间。例如 `$Bus = 'git+https://github.com/Emtemf/agent-mail-pilot.git?channel=pilot'`，调用时附上 `-Backend $Bus`。频道只划分消息，不改变 GitHub 权限。
 
-需要允许 Agent 在配置工作区内实际读写和运行测试时，将 `AGENTCOMM_ALLOW_WRITE` 设为 `1`；默认值 `0` 只允许分析和提议。写模式会给 runner 开启受限的工作区工具，不会授权访问其他项目、凭据或邮箱。监听器不会把其他线程的历史传给 Agent。
+默认只读。只有明确接受风险后才在初始化时传 `--allow-write`。Codex 写模式使用 `danger-full-access`，OMP 的 Bash 不检查路径，两者都能执行工作区之外的命令。通信仓写权限只给可信成员；不要依赖邮箱别名验证身份。
 
 ## 按需启动与停止
 

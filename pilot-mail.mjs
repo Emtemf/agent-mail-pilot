@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { on } from 'node:events';
+import { goalChain } from './goal-chain.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -73,21 +74,7 @@ function trace(messages, agent, thread, seed) {
   if (goals.length !== 1) throw new Error(`Ambiguous GOAL in ${thread}; refusing to infer completion`);
   const [goal] = goals;
   const { id, from: coordinator, envelope: { peer } } = goal;
-  const replies = new Map();
-  for (const message of messages.values()) {
-    const { from, to, envelope: { type, replyTo } } = message;
-    const parent = messages.get(replyTo)?.envelope.type;
-    if (type === 'RESULT') {
-      if (from !== peer || to !== coordinator || parent !== 'TASK') continue;
-    } else if (from !== coordinator || to !== peer || (parent !== 'GOAL' && parent !== 'RESULT')) continue;
-    if (replies.has(replyTo)) replies.set(replyTo, null);
-    else replies.set(replyTo, message);
-  }
-  let latest = goal;
-  while (replies.has(latest.id)) {
-    latest = replies.get(latest.id);
-    if (!latest) throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
-  }
+  const latest = goalChain(messages, goal, thread).at(-1);
   const state = latest === goal ? 'queued' : latest.envelope.type;
   return { id, thread, coordinator, peer, state, messageId: latest.id,
     ...(terminal(state) ? { text: latest.envelope.text } : {}) };

@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 let previousChat;
 function answer(prompt) {
+  if (process.env.PILOT_IN_LISTENER !== '1') throw new Error('Missing listener context');
   const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
   if (incoming.type === 'TASK') return fs.readFileSync(incoming.text, 'utf8');
   if (incoming.type === 'CHAT') {
@@ -76,10 +77,10 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   });
   if (transport === "git") await exec("git", ["init", "--bare", bus], { cwd: root, env });
   await writeFile(runner, runnerSource);
-  const evidence = { alice: { duration: 1837, unit: "ms" }, bob: { duration: 2371, unit: "ms" } };
+  const evidence = { alice: { duration: 1837, unit: 'ms' }, bob: { duration: 2371, unit: 'ms' }, carol: { duration: 7, unit: 'seconds' } };
 
-  async function waitFor(check) {
-    const until = Date.now() + (transport === "git" ? 48_000 : 9500);
+  async function waitFor(check, timeout = transport === 'git' ? 48000 : 9500) {
+    const until = Date.now() + timeout;
     while (Date.now() < until) {
       assert.ok(listeners.every(({ child }) => child.exitCode === null), [...logs.values()].join("\n"));
       const result = await check();
@@ -168,7 +169,8 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const chatThread = chat.thread ?? chat.id;
   const expectedEvidence = "https://example.com/vllm/blob/1234567/docs/metrics.md";
   const routes = [];
-  for (const [agent, peer] of [["alice", "bob"], ["bob", "alice"]]) {
+  const pairs = transport === 'file' ? [['alice','bob,carol'], ['bob','alice,carol'], ['carol','alice,bob']] : [['alice','bob'], ['bob','alice']];
+  for (const [agent, peer] of pairs) {
     const workspace = join(root, agent);
     await mkdir(workspace);
     await writeFile(join(workspace, "draft.json"), JSON.stringify({ duration: 7, unit: "seconds" }));
@@ -194,6 +196,26 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   await waitFor(async () => (await messages("read", "alice")).some(mail => mail.id === receipt.id));
   const outsider = await send("outsider", "alice", "not-authorized", { type: "TASK", text: "source.json", replyTo: "other-goal" });
   const unlinked = await send("bob", "alice", "unlinked-task", { type: "TASK", text: "source.json", replyTo: "other-goal" });
+  if (transport === 'file') {
+    await assert.rejects(exec(process.execPath, [listener, 'goal', 'bob', 'carol', 'forward'], {
+      cwd: root, env: { ...env, PILOT_IN_LISTENER: '1', AGENTCOMM_AGENT: 'bob', AGENTCOMM_ALLOWED_PEERS: 'carol' },
+    }), /Nested goals/);
+    const seed = await send('alice', 'alice', 'loop', { type: 'GOAL', peer: 'bob', text: 'check units' });
+    const firstTask = await waitFor(async () => (await messages('read','bob')).find(m => m.thread === seed.thread));
+    const forward = await send('bob','carol',seed.thread,{ type:'TASK', text:'draft.json', replyTo:firstTask.id });
+    const back = await send('carol','alice',seed.thread,{ type:'TASK', text:'draft.json', replyTo:forward.id });
+    const reverse = await send('bob','alice',seed.thread,{ type:'TASK', text:'draft.json', replyTo:firstTask.id });
+    for (const m of [forward, back, reverse]) {
+      await waitFor(async () => (await messages('read',m.to)).some(x => x.id === m.id));
+      const replies = [...await messages('read',m.from), ...await messages('inbox',m.from)];
+      assert.ok(!replies.some(x => x.from === m.to && x.thread === seed.thread && JSON.parse(x.body).replyTo === m.id));
+    }
+    const stuck = await send('bob','bob','budget',{ type:'GOAL', peer:'carol', text:'check units' });
+    await waitFor(async () => (await messages('read','carol')).some(m => m.thread === stuck.thread && JSON.parse(m.body).type === 'BLOCKED'), 55000);
+    const steps = (await messages('read','carol')).filter(m => m.thread === stuck.thread).map(m => JSON.parse(m.body));
+    assert.equal(steps.filter(m => m.type === 'TASK').length, 8);
+    assert.match(steps.find(m => m.type === 'BLOCKED').text, /limit reached/);
+  }
   const first = await runGoal("alice", "bob");
   const late = await send("bob", "alice", first.thread, { type: "RESULT", text: JSON.stringify(evidence.bob), replyTo: first.firstTask });
   const second = await runGoal("bob", "alice");

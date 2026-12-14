@@ -57,6 +57,7 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const runner = join(root, "runner.cjs");
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("AGENTCOMM_")));
   env.AGENTCOMM_GIT_CACHE_DIR = join(root, "goal-cache");
+  env.AGENTCOMM_OUTBOX_DIR = join(root, 'outbox');
   Object.assign(env, {
     AGENTCOMM_BACKEND: transport === "git" ? `git+${pathToFileURL(bus).href}` : `file://${bus.replaceAll("\\", "/")}`,
     AGENTCOMM_CLI: cli, AGENTCOMM_NO_AUTO_HOOKS: "1",
@@ -220,6 +221,7 @@ test('single mailbox backs off with unread replies, then archives a receipt with
   Object.assign(env, {
     AGENTCOMM_BACKEND: `git+${pathToFileURL(bus).href}`, AGENTCOMM_CLI: cli,
     AGENTCOMM_GIT_CACHE_DIR: join(root, 'cache'), AGENTCOMM_NO_AUTO_HOOKS: '1',
+    AGENTCOMM_OUTBOX_DIR: join(root, 'outbox'),
     AGENTCOMM_POLL_MS: '1000', AGENTCOMM_IDLE_POLL_MS: '4000', AGENTCOMM_ALLOW_WRITE: '1',
   });
   let child, exited;

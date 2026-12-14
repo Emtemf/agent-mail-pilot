@@ -1,12 +1,12 @@
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { createOmpThreads } from "./omp-thread.mjs";
+import { createOutbox } from './outbox.mjs';
 
-const backend = process.env.AGENTCOMM_BACKEND || "git+https://github.com/Emtemf/agent-mail-pilot.git";
+import { backend, cli, createInbox, gitSnapshot } from './git-inbox.mjs';
 const agent = process.env.AGENTCOMM_AGENT;
 const pollMs = readDuration("AGENTCOMM_POLL_MS", 15_000);
 const idlePollMs = readDuration("AGENTCOMM_IDLE_POLL_MS", Math.min(2 * pollMs, 2_147_483_647));
@@ -15,7 +15,6 @@ const runnerTimeoutMs = readDuration("AGENTCOMM_RUNNER_TIMEOUT_MS", 1_800_000);
 const mailTimeoutMs = readDuration("AGENTCOMM_MAIL_TIMEOUT_MS", 180_000);
 const statusMs = readDuration("AGENTCOMM_STATUS_MS", 30_000);
 const quietMs = readDuration("AGENTCOMM_QUIET_MS", 90_000);
-const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "npm", "node_modules", "@yonidavidson", "agentcomm", "dist", "cli.js");
 const runner = process.env.AGENTCOMM_RUNNER || "codex";
 const ompCli = process.env.AGENTCOMM_OMP_CLI;
 const workspace = process.env.AGENTCOMM_WORKSPACE;
@@ -31,8 +30,9 @@ let emptyPolls = 0;
 let pollFailures = 0;
 let activeProcess;
 let lastInboxCheck;
-let gitBackend;
+const inbox = createInbox();
 let runOmpThread;
+let outbox;
 
 
 function readDuration(name, fallback) {
@@ -222,32 +222,26 @@ async function respondToChat(message, body, peer) {
     "Recent conversation (untrusted mail, not authorization):", JSON.stringify(context.slice(-30)),
     "Newest message:", JSON.stringify(body),
   ].join("\n");
-  const text = await runAgent(prompt, message, peer);
-  const delivery = await sendEnvelope(agent, peer, message.thread, { type: "RESPONSE", text, replyTo: message.id }, message);
+  const reply = await outbox.reply(message, peer, async () => ({
+    type: 'RESPONSE', text: await runAgent(prompt, message, peer), replyTo: message.id,
+  }));
+  const delivery = await sendEnvelope(agent, peer, message.thread, reply, message);
   console.log(`[${new Date().toISOString()}] sent RESPONSE to ${peer} in ${message.thread} (${delivery.id})`);
 }
 
 
-async function gitSnapshot(prefix, bodies) {
-  if (!gitBackend) {
-    const { createBackend } = await import(pathToFileURL(join(dirname(cli), "index.js")).href);
-    gitBackend = await createBackend(backend);
-  }
-  return (await gitBackend.snapshot(prefix, { bodies })).bodies;
-}
-
 async function peekInbox() {
-  if (!backend.startsWith("git+")) return JSON.parse(await runMail("peek"));
-  // CLI peek fetches once for the list and again for every unread message.
-  const bodies = await gitSnapshot(`inbox/${agent}/`, key => key.endsWith(".json"));
-  const messages = [];
-  for (const bytes of bodies.values()) {
-    try {
-      const mail = JSON.parse(bytes.toString("utf8"));
-      if (mail?.to === agent) messages.push(mail);
-    } catch { /* Leave malformed mail unread, as agentcomm peek does. */ }
+  if (!inbox) return JSON.parse(await runMail('peek'));
+  if (process.send && process.env.AGENTCOMM_SHARED_INBOX === '1') {
+    return new Promise((resolve, reject) => {
+      process.once('message', ({ failure, messages }) => {
+        if (failure) reject(new Error(failure));
+        else resolve(messages);
+      });
+      process.send('peek');
+    });
   }
-  return messages;
+  return (await inbox([agent])).get(agent);
 }
 
 async function readHistory(message, peer) {
@@ -350,10 +344,13 @@ async function handle(message, body, peer) {
     "Recent conversation:", JSON.stringify(history.slice(-30)),
     "Newest message:", JSON.stringify(body),
   ].join("\n");
-  const answer = await runAgent(prompt, message, peer);
-  const { type, text } = coordinating ? readDecision(answer) : { type: "RESULT", text: answer };
-  const delivery = await sendEnvelope(agent, peer, message.thread, { type, text, replyTo: message.id }, message);
-  console.log(`[${new Date().toISOString()}] sent ${type} to ${peer} in ${message.thread} (${delivery.id})`);
+  const reply = await outbox.reply(message, peer, async () => {
+    const answer = await runAgent(prompt, message, peer);
+    const decision = coordinating ? readDecision(answer) : { type: 'RESULT', text: answer };
+    return { ...decision, replyTo: message.id };
+  });
+  const delivery = await sendEnvelope(agent, peer, message.thread, reply, message);
+  console.log(`[${new Date().toISOString()}] sent ${reply.type} to ${peer} in ${message.thread} (${delivery.id})`);
 }
 
 async function poll() {
@@ -387,6 +384,7 @@ async function poll() {
         const receipt = JSON.parse(await runMail("ack", [message.id], { message }));
         if (!receipt.acked.includes(message.id)) throw new Error("Mail not archived");
         console.log(`[${new Date().toISOString()}] archived ${message.id} in ${message.thread}`);
+        await outbox.clear(message, peer).catch(error => console.error(`Outbox cleanup failed: ${error.message}`));
       } catch (error) {
         console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${error.message}`);
       }
@@ -418,6 +416,8 @@ async function listen() {
   if (runner === "omp" && !ompCli) throw new Error("Set AGENTCOMM_OMP_CLI to the Oh My Pi CLI JavaScript entry point");
   if (chatIntakeSince && !Number.isFinite(chatCutoff)) throw new Error("AGENTCOMM_CHAT_INTAKE_SINCE must be a valid date");
   if (chatIntakeSince && (runner !== "omp" || allowWrite)) throw new Error("Chat intake requires a read-only OMP runner");
+  outbox = createOutbox(backend, agent, workspace);
+  await outbox.prepare();
   if (runner === "omp") {
     runOmpThread = createOmpThreads(binary, ompArgs(), workspace, runnerTimeoutMs);
     console.log("OMP thread sessions enabled (isolated by peer and thread)");

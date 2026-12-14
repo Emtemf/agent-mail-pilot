@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createInbox } from './git-inbox.mjs';
 
 const configPath = resolve(process.argv[2]);
 const routes = JSON.parse(await readFile(configPath, 'utf8'));
@@ -9,7 +10,9 @@ if (!Array.isArray(routes) || !routes.length) throw new Error('Configure at leas
 const listener = fileURLToPath(new URL('./mail-listener.mjs', import.meta.url));
 const fields = { peers: 'ALLOWED_PEERS', runner: 'RUNNER', workspace: 'WORKSPACE', binary: 'RUNNER_BIN', ompCli: 'OMP_CLI', chatSince: 'CHAT_INTAKE_SINCE' };
 const inherited = { ...process.env };
-for (const suffix of [...Object.values(fields), 'AGENT', 'ALLOW_WRITE']) delete inherited[`AGENTCOMM_${suffix}`];
+delete inherited.AGENTCOMM_SHARED_INBOX;
+const routeKeys = [...Object.values(fields), 'AGENT', 'ALLOW_WRITE'];
+for (const suffix of routeKeys) delete inherited[`AGENTCOMM_${suffix}`];
 const names = new Set();
 const environments = routes.map(route => {
   const { mailbox, peers, runner, workspace } = route;
@@ -30,7 +33,7 @@ const environments = routes.map(route => {
 // environment and listener entry point as an isolated multi-mailbox worker.
 if (environments.length === 1) {
   const [env] = environments;
-  for (const suffix of [...Object.values(fields), 'AGENT', 'ALLOW_WRITE', 'GIT_CACHE_DIR']) {
+  for (const suffix of [...routeKeys, 'GIT_CACHE_DIR']) {
     const name = `AGENTCOMM_${suffix}`;
     if (env[name] === undefined) delete process.env[name];
     else process.env[name] = env[name];
@@ -43,8 +46,26 @@ if (environments.length === 1) {
 
 async function supervise() {
   const children = [];
+  const inbox = createInbox();
+  const waiting = new Map();
+  let timer;
+  async function dispatch() {
+    const batch = [...waiting];
+    waiting.clear();
+    let mail, failure;
+    try { mail = await inbox(batch.map(([, agent]) => agent)); }
+    catch (error) { failure = error.message; }
+    for (const [child, agent] of batch) {
+      if (!stopping && child.connected) child.send({ type: 'snapshot', failure, messages: mail?.get(agent) }, error => {
+        if (error && !stopping) child.kill();
+      });
+    }
+    timer = undefined;
+    if (waiting.size && !stopping) timer = setTimeout(dispatch, 50);
+  }
   let stopping = false;
   function stop() {
+    clearTimeout(timer);
     stopping = true;
     for (const child of children) if (child.connected) child.disconnect();
   }
@@ -52,8 +73,14 @@ async function supervise() {
   process.once('SIGTERM', stop);
   process.once('disconnect', stop);
   await Promise.all(environments.map(env => new Promise(resolve => {
+    if (inbox) env.AGENTCOMM_SHARED_INBOX = '1';
     const child = spawn(process.execPath, [listener], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
     children.push(child);
+    if (inbox) child.on('message', request => {
+      if (request !== 'peek' || stopping) return;
+      waiting.set(child, env.AGENTCOMM_AGENT);
+      timer ??= setTimeout(dispatch, 150);
+    });
     child.once('error', error => console.error(`${env.AGENTCOMM_AGENT}: ${error.message}`));
     child.once('close', (code, signal) => {
       if (!stopping) {

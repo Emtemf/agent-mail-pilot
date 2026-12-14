@@ -58,6 +58,10 @@ The listener logs its current phase and a status line every 30 seconds. `peek` c
 
 Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Set `AGENTCOMM_POLL_MS` and `AGENTCOMM_IDLE_POLL_MS` before launch (minimum 1000 ms, idle defaults to twice the active interval). Set both equal for fixed polling. Git inbox and history reads use the per-operation Git timeout. No model runs to check mail.
 
+With multiple Git mailboxes, the router batches simultaneous inbox checks into one fetch. Each worker receives only its own mail. History, delivery and acknowledgment still use fresh reads.
+
+Before sending a generated reply the listener saves it locally under `.agent-mail-pilot/outbox` in `LOCALAPPDATA` or the home directory. Override with `AGENTCOMM_OUTBOX_DIR` outside your workspace. Keep this directory private: pending responses are plaintext. Leave the incoming mail unread until the listener archives it. On restart with the same route, pending mail triggers a history check and resends the saved reply only if missing. This does not protect work interrupted before a reply was saved. Run one listener per mailbox.
+
 Oh My Pi keeps up to two recent peer/thread sessions warm for five minutes of inactivity. A later follow-up starts a fresh process with the mail thread history. This idle limit never interrupts a running turn.
 
 Runner calls default to a 30-minute limit, separate from the 3-minute limit per mailbox command. To allow a two-hour runner call:

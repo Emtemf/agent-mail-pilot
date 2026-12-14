@@ -101,6 +101,10 @@ OMP 监听器为每个对端和邮件线程单独启动一个本机 OMP 会话�
 
 一台机器上要同时接多个执行器时，可运行 `node mail-router.mjs <routes.json>`。配置为 JSON 数组，每项填 `mailbox`、逗号分隔的 `peers`、`runner`（`omp` / `codex` / `claude`）和 `workspace`；可填 `binary`、`allowWrite`，OMP 另填 `ompCli`，启用普通聊天时填 `chatSince`。相对工作区和 OMP CLI 路径以配置文件所在目录为准。邮箱名须唯一；来信不能指定或覆盖本机执行器。所有邮箱共用 `AGENTCOMM_BACKEND`，每个邮箱由独立 worker 处理。
 
+同一台机器上，路由器合并同时到期的 Git 收件检查，每个执行器只收到自己邮箱的邮件。查历史、发信和归档仍独立操作。
+
+模型生成的回复先写入本机发件箱，发送失败后保持原信未读。用相同配置重启，监听器先核对线程历史，未送达才重发，归档后清理。不要手动消费原信，也不要同时运行两个同名监听器。`AGENTCOMM_OUTBOX_DIR` 可指定工作区外的私有目录（默认在 `LOCALAPPDATA` 或用户主目录下的 `.agent-mail-pilot/outbox`）。待发内容为明文；写入前中断的任务仍可能重跑。
+
 未授权邮箱不会触发模型或被标记已读。旧任务迟到的结果不会推进新任务。不要用 `inbox` 批量消费待处理邮件；用 `peek` 和按消息 ID 的 `ack`。
 
 ## 直接提问和收取答复

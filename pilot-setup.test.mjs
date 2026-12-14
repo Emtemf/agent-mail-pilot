@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { doctor, init } from './pilot-setup.mjs';
+import { configureProjects, doctor, init } from './pilot-setup.mjs';
 
 async function profile(t) {
   const root = await mkdtemp(join(tmpdir(), 'pilot setup-'));
@@ -57,6 +57,37 @@ test('doctor checks the installed package and configured runner rather than find
   await writeFile(join(dirname(config.cli), '../package.json'), JSON.stringify({ name: '@yonidavidson/agentcomm', version: '0.21.2' }));
   await assert.rejects(doctor({ ...ctx, config }), /0\.21\.1/);
   await assert.rejects(init({ ...ctx, opts: { ...ctx.opts, cli: ctx.cli } }), /0\.21\.1/);
+});
+
+test('project approval rejects ambiguous edits, path aliases and invalid directories without replacing approvals', async t => {
+  const ctx = await profile(t);
+  const workspace = ctx.opts.workspace;
+  const config = { projects: { Docs: await realpath(workspace) } };
+  for (const change of [
+    { add: '../outside', workspace }, { add: 'C:\\work', workspace }, { add: '__proto__', workspace },
+    { add: 'Docs', workspace: ctx.root }, { add: 'new', remove: 'Docs', workspace }, { remove: 'Docs', workspace },
+    { add: 'new' }, { add: 'new', workspace: '  ' }, { add: 'new', workspace: ctx.cli },
+    { add: 'new', workspace: join(ctx.root, 'missing') }, { remove: 'constructor' },
+  ]) assert.throws(() => configureProjects(config, change));
+  assert.deepEqual(config.projects, { Docs: await realpath(workspace) });
+});
+
+test('approval pins the target directory and doctor detects a redirected project before contacting Git', async t => {
+  const ctx = await profile(t);
+  const config = await init(ctx);
+  const target = join(ctx.root, 'approved');
+  const link = join(ctx.root, 'alias');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  await mkdir(target);
+  await symlink(target, link, type);
+  configureProjects(config, { add: 'reports', workspace: link });
+  assert.equal(config.projects.reports, await realpath(target));
+  for (const projects of [null, [], { '../bad': target }, { qa: target, QA: target }, { qa: ctx.cli }, { qa: link }]) {
+    await assert.rejects(doctor({ ...ctx, config: { ...config, projects } }), /project/i);
+  }
+  await rename(target, join(ctx.root, 'moved'));
+  await symlink(ctx.opts.workspace, target, type);
+  await assert.rejects(doctor({ ...ctx, config }), /canonical directory/);
 });
 
 test('doctor dry-runs first and subsequent deliveries without updating refs or implicitly running a model', async t => {

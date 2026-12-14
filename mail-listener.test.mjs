@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -125,7 +125,8 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
         .filter(mail => mail.thread === goal.thread).map(mail => ({ ...mail, body: JSON.parse(mail.body) }));
       // The two mailboxes can be read at different revisions, and a sender
       // publishes DONE before archiving its incoming RESULT.
-      return mails.length >= 6 && mails.some(mail => mail.body.type === "DONE") && mails;
+      const business = mails.filter(m => m.body.type !== 'PROGRESS');
+      return business.length >= 6 && business.some(mail => mail.body.type === 'DONE') && business;
     });
     assert.equal(chain.length, 6);
     let replyTo = goal.id;
@@ -169,6 +170,10 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const chatThread = chat.thread ?? chat.id;
   const expectedEvidence = "https://example.com/vllm/blob/1234567/docs/metrics.md";
   const routes = [];
+  const extra = join(root, 'other project');
+  await mkdir(extra);
+  await writeFile(join(extra, 'chat-source.txt'), 'alternate evidence');
+  env.PILOT_PROJECTS = JSON.stringify({ extra: await realpath(extra) });
   const pairs = transport === 'file' ? [['alice','bob,carol'], ['bob','alice,carol'], ['carol','alice,bob']] : [['alice','bob'], ['bob','alice']];
   for (const [agent, peer] of pairs) {
     const workspace = join(root, agent);
@@ -215,6 +220,31 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     const steps = (await messages('read','carol')).filter(m => m.thread === stuck.thread).map(m => JSON.parse(m.body));
     assert.equal(steps.filter(m => m.type === 'TASK').length, 8);
     assert.match(steps.find(m => m.type === 'BLOCKED').text, /limit reached/);
+  }
+  if (transport === 'file') {
+    const request = async (thread, body, expected) => {
+      const sent = await send('bob','alice',thread,body);
+      await waitFor(async () => (await messages('read','alice')).some(m => m.id === sent.id));
+      const packets = [...await messages('inbox','bob'), ...await messages('read','bob')]
+        .filter(m => m.thread === thread).map(m => JSON.parse(m.body)).filter(b => b.replyTo === sent.id);
+      const answer = packets.find(b => b.type === expected);
+      assert.ok(answer, JSON.stringify(packets));
+      return answer;
+    };
+    const pong = await request('probe-check', {type:'PING',text:'probe'}, 'PONG');
+    assert.equal(pong.text, 'online');
+    assert.doesNotMatch(logs.get('router'), /OMP turn: .*thread=probe-check/);
+    const question = { type:'CHAT', text:'Which source?', track:true };
+    assert.equal((await request('switch', {...question,project:'extra'}, 'RESPONSE')).text, 'alternate evidence');
+    assert.equal((await request('switch', question, 'RESPONSE')).text, expectedEvidence);
+    assert.equal((await request('denied', {...question,project:'missing'}, 'RESPONSE')).failed, true);
+    assert.doesNotMatch(logs.get('router'), /OMP turn: .*thread=denied/);
+    const failed = await send('alice','alice','bad-project',{type:'GOAL',peer:'bob',text:'check units',project:'missing',track:true});
+    await waitFor(async () => (await messages('read','bob')).some(m => m.thread === failed.thread && JSON.parse(m.body).type === 'BLOCKED'), 20000);
+    const packets = (await messages('read','bob')).filter(m => m.thread === failed.thread).map(m => JSON.parse(m.body));
+    assert.deepEqual(packets.map(b => b.type), ['TASK','BLOCKED']);
+    assert.equal(packets[0].project, 'missing');
+    assert.match(packets[1].text, /not approved/);
   }
   const first = await runGoal("alice", "bob");
   const late = await send("bob", "alice", first.thread, { type: "RESULT", text: JSON.stringify(evidence.bob), replyTo: first.firstTask });

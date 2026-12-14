@@ -65,6 +65,53 @@ function backendInfo(value) {
   return { remote, ref: `refs/heads/${branch}` };
 }
 
+const projectName = name => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name);
+
+function projectAliases(projects) {
+  if (!projects || typeof projects !== 'object' || Array.isArray(projects)) throw new Error('Expected a projects object in config.json');
+  const names = Object.keys(projects);
+  if (!names.every(projectName) || new Set(names.map(name => name.toLowerCase())).size !== names.length) {
+    throw new Error('Invalid or duplicate project alias in config.json');
+  }
+  return names;
+}
+
+function projectDirectory(path) {
+  if (typeof path !== 'string' || !path.trim() || /[\0\r\n]/.test(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('Select an existing project directory with --workspace');
+  }
+  return realpathSync.native(path);
+}
+
+export function validateProjects(projects = {}) {
+  for (const name of projectAliases(projects)) {
+    if (projectDirectory(projects[name]) !== projects[name]) {
+      throw new Error(`Project ${name} requires a canonical directory. Remove and approve it again.`);
+    }
+  }
+  return projects;
+}
+
+export function configureProjects(config, { add, remove, workspace }) {
+  const { projects = {} } = config;
+  const names = projectAliases(projects);
+  if (!add && !remove && workspace === undefined) return;
+  const name = add ?? remove;
+  if (!projectName(name) || (add && remove) || Boolean(add) !== (workspace !== undefined)) {
+    throw new Error('Use projects --add ALIAS --workspace DIR or projects --remove ALIAS. Use letters, digits, _ and -, starting with a letter or digit.');
+  }
+  if (add) {
+    const existing = names.find(alias => alias.toLowerCase() === add.toLowerCase());
+    if (existing) throw new Error(`Project alias ${existing} already exists. Remove it before reassignment.`);
+    projects[add] = projectDirectory(workspace);
+  } else {
+    // Revocation must still work after a directory has been moved or deleted.
+    if (!Object.hasOwn(projects, remove)) throw new Error('Use the exact name of an approved project alias');
+    delete projects[remove];
+  }
+  config.projects = projects;
+}
+
 function validateBase({ agent, peers, workspace, backend, proxy, allowWrite }) {
   const mailbox = name => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name);
   if (!mailbox(agent)) throw new Error('Invalid --agent mailbox; use letters, digits, _ and -, starting with a letter or digit');
@@ -340,6 +387,7 @@ export async function doctor({ config, opts, home, env }) {
   if (!config) throw new Error(`Run init first to create ${join(home, 'config.json')}`);
   const model = flag(opts.model, '--model');
   const backend = validateBase(config);
+  validateProjects(config.projects);
   validateRunner(config);
   validateCli(config.cli);
   console.log(`Config OK: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} write=${config.allowWrite}`);

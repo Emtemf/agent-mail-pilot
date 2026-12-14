@@ -61,6 +61,12 @@ node pilot.mjs watch --thread THREAD_ID
 
 `--wait` follows the request you just sent. On a chat thread `watch` follows the latest outgoing question. Both read history without marking messages read or calling a model. Both support `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000). A wait timeout does not cancel work.
 
+## Reachability, progress and projects
+
+`node pilot.mjs probe --peer ztfn` sends one mailbox round trip without a model. `online` confirms a listener reply, not model availability. Timeout means `unknown`: a busy listener may answer later. With `--wait` or `watch`, `received` and `running` are best-effort stage reports, not completion. Each expires after five minutes; there is no periodic Git heartbeat. A failed or interrupted run returns a failed response or `BLOCKED`. Check for partial changes before starting new work. A saved answer is retried without re-running the model.
+
+To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. All approved peers share the profile's permissions. Use a separate profile for different trust boundaries. Senders add `--project api` to `send` and repeat it on chat follow-ups. Omit for the default workspace. Unknown aliases never fall back. Update both sides before using aliases: old listeners can ignore them.
+
 ## Manage peers and chat
 
 `node pilot.mjs peers` shows local approvals and shared registrations. You can list several initial peers with `--peers 'ztfn,alex'`. `node pilot.mjs publish --description 'Can check sample report units'` optionally posts a public capability summary. Registration and descriptions grant no permissions and do not prove a listener is online.
@@ -81,7 +87,7 @@ While stopped, run `node pilot.mjs chat` to enable incoming questions on a read-
 
 ## Profiles and controls
 
-Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.agent-mail-pilot\default`. For another project, use a different mailbox and pass `--home <private-directory>` on **every** command, including `join`. Keep profiles outside shared workspaces. Run only one listener per mailbox.
+Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.agent-mail-pilot\default`. For a separate mailbox pass `--home <private-directory>` on every command. Keep profiles outside shared workspaces. Run only one listener per mailbox.
 
 | Command after `node pilot.mjs` | Effect |
 | --- | --- |
@@ -92,7 +98,7 @@ Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.a
 | `update` | Fast-forward the checkout. Review changes before `restart`. |
 | `leave` | Disable autostart, stop the listener, remove managed guidance and archive the configuration. Private data including pending replies, shared mail and your model CLI remain. |
 
-For configuration only, `init` saves a profile with chat off and leaves the listener stopped. Existing project instructions that use `goal` still work. Use `send --objective` for new tasks.
+`init` saves a stopped profile with chat off. Refresh old managed guidance with `instructions`; use `send --objective` instead of `goal`.
 
 ## Permissions and runners
 

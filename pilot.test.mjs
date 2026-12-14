@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, writeFile, readFile, rm, appendFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, appendFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,8 @@ for (const [runner, original] of [['omp',undefined], ['claude',''], ['codex','My
     const managed = await readFile(file,'utf8');
     assert.match(managed,/watch .*--thread/);
     assert.match(managed,/peers .*current approvals/);
+    assert.match(managed,/probe .*--peer/);
+    assert.match(managed,/--project ALIAS .*recipient/);
     assert.doesNotMatch(managed,/Approved peers: other/);
     await run();
     assert.equal(await readFile(file,'utf8'),managed);
@@ -34,6 +36,33 @@ for (const [runner, original] of [['omp',undefined], ['claude',''], ['codex','My
     else assert.equal(await readFile(file,'utf8'),original + extra);
   });
 }
+
+test('project approvals are local, leave the default profile intact and can be revoked after deletion', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'pilot projects '));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
+  const file = join(home, 'config.json');
+  const workspace = join(home, 'default');
+  const project = join(home, 'private directory');
+  await mkdir(workspace);
+  await mkdir(project);
+  const original = { workspace, agent: 'alice', peers: [], runner: 'codex', allowWrite: false, chatSince: '2026-01-01T00:00:00Z' };
+  const saved = () => readFile(file, 'utf8').then(JSON.parse);
+  await writeFile(file, JSON.stringify(original));
+  const run = (...args) => exec(process.execPath, [pilot, 'projects', '--home', home, ...args], { cwd: home });
+  await run('--add', 'Sales_2', '--workspace', 'private directory');
+  const expected = { ...original, projects: { Sales_2: await realpath(project) } };
+  assert.deepEqual(await saved(), expected);
+  const { stdout } = await run();
+  assert.match(stdout, /Sales_2/);
+  assert.doesNotMatch(stdout, /private directory/);
+  await assert.rejects(run('--add', 'sales_2', '--workspace', workspace), /already exists/);
+  await assert.rejects(run('--remove', 'sales_2'), /exact name/);
+  await assert.rejects(run('--workspace', workspace), /projects --add/);
+  assert.deepEqual(await saved(), expected);
+  await rm(project, { recursive: true });
+  await run('--remove', 'Sales_2');
+  assert.deepEqual(await saved(), { ...original, projects: {} });
+});
 
 test('join reuses a listener, preserves approvals and pauses without peers', {skip: process.platform !== 'win32', timeout: 90000}, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pilot join '));
@@ -55,6 +84,8 @@ test('join reuses a listener, preserves approvals and pauses without peers', {sk
   assert.equal(await pid(),first);
   await assert.rejects(run('join','--agent','other'),/differs/);
   await assert.rejects(run('peers','--add','carol'),/Stop the listener/);
+  await assert.rejects(run('projects'),/Stop the listener/);
+  await assert.rejects(run('projects','--add','reports','--workspace',dir),/Stop the listener/);
   assert.deepEqual(await saved(),original);
   await run('stop');
   await run('peers','--remove','bob');

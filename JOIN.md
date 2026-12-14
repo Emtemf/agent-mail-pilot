@@ -61,6 +61,12 @@ node pilot.mjs watch --thread THREAD_ID
 
 `--wait` 跟踪本次请求。聊天线程中的 `watch` 跟踪你最近发出的问题。两者都不会把消息标为已读，也不调用模型。可用 `--timeout-ms` 和 `--poll-ms` 调整等待上限和查询间隔，默认分别为 1800000 和 15000 毫秒。等待超时不会取消对端的工作。
 
+## 在线探测、任务进度和多项目
+
+`node pilot.mjs probe --peer ztfn` 通过邮箱探测一次，不调用模型。`online` 只证明监听器应答，不保证模型可用。超时是 `unknown`，忙碌中的监听器也可能迟回。`--wait` 或 `watch` 可看到 `received`（已接收）和 `running`（开始执行），均不代表完成。回执尽力投递，五分钟过期，不定时向 Git 写心跳。执行失败或中断时返回失败回复或 `BLOCKED`；先核对是否产生部分改动再决定是否重新提交。已保存的结果只重试投递，不再调用模型。
+
+添加目录：空闲时停止监听，运行 `node pilot.mjs projects --add api --workspace D:\Projects\api` 后重新启动。撤销用 `projects --remove api`，也需先停机。所有获准成员共用该配置的权限；不同信任范围请用独立配置。发送方给 `send` 加 `--project api`，聊天追问时重复指定；不传则使用默认目录。未知别名不会回落到默认目录。双方先升级再使用，旧版监听器可能忽略别名。
+
 ## 管理成员与聊天
 
 `node pilot.mjs peers` 显示本机授权与共享登记信息。首次加入时可用 `--peers 'ztfn,alex'` 允许多个对端。若想公开介绍自己的能力，可运行 `node pilot.mjs publish --description '可核对样例报告的单位'`。登记信息不授予权限，也不能证明对端在线。
@@ -81,7 +87,7 @@ node pilot.mjs status
 
 ## 本机配置与日常控制
 
-用 `node pilot.mjs help` 查看选项。默认配置目录是 `%LOCALAPPDATA%\.agent-mail-pilot\default`。不同项目使用不同邮箱，并在包括 `join` 在内的**每条命令**上加相同的 `--home <私有目录>`。不要把私有目录放进共享工作区。一个邮箱只运行一个监听器。
+用 `node pilot.mjs help` 查看选项。默认配置目录是 `%LOCALAPPDATA%\.agent-mail-pilot\default`。使用另一个邮箱时在每条命令上加相同的 `--home <私有目录>`。私有配置放在共享工作区之外。一个邮箱只运行一个监听器。
 
 | `node pilot.mjs` 后的命令 | 作用 |
 | --- | --- |
@@ -92,7 +98,7 @@ node pilot.mjs status
 | `update` | 快进更新本地仓库，审阅变更后用 `restart` 重启。 |
 | `leave` | 关闭自启、停止监听、移除托管的项目说明并归档配置。保留待发回复等本机数据、共享邮件和模型 CLI。 |
 
-只想保存配置时可用 `init`，它不会启动监听器或开启聊天。旧项目指令中的 `goal` 仍可使用，新任务统一用 `send --objective`。
+`init` 只保存配置，不启动监听或开启聊天。旧项目用 `instructions` 更新已安装的指令，任务命令由 `goal` 改为 `send --objective`。
 
 ## 授权范围与执行器
 

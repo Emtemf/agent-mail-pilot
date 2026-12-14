@@ -4,15 +4,15 @@ import { createInterface } from "node:readline";
 const idleMs = 5 * 60 * 1000;
 const maxSessions = 2;
 
-export function createOmpThreads(binary, args, cwd, timeoutMs) {
+export function createOmpThreads(binary, args, timeoutMs) {
   const sessions = new Map();
   process.once('exit', () => { for (const session of sessions.values()) session.close(); });
-  return async function run({ id, thread }, peer, prompt, progress, report) {
-    const key = `${peer}/${thread}`;
+  return async function run({ id, thread }, peer, prompt, progress, report, cwd) {
+    const key = JSON.stringify([peer, thread, cwd]);
     let session = sessions.get(key);
     if (!session) {
       if (sessions.size === maxSessions) sessions.values().next().value.close();
-      const child = spawn(binary, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(binary, args(cwd), { cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending, idle, sessionId;
       function close(error = new Error("OMP session closed")) {
         if (sessions.get(key) === session) sessions.delete(key);

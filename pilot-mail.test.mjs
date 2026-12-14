@@ -28,9 +28,66 @@ async function fixture(t, git = false) {
   const run = (...args) => exec(process.execPath, [pilot, ...args, '--home', home], options);
   const read = async (...args) => JSON.parse((await run(...args)).stdout);
   const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
-  const bus = git ? undefined : new Bus(await createBackend(backend));
-  return { run, read, bus, config, save, dir, options };
+  const storage = git ? undefined : await createBackend(backend);
+  const bus = storage && new Bus(storage);
+  return { run, read, bus, storage, config, save, dir, options };
 }
+
+async function untilStatus(waiting, status) {
+  let output = '';
+  for await (const chunk of waiting.child.stderr.iterator({ destroyOnReturn: false })) {
+    output += chunk;
+    if (output.includes(status)) return;
+  }
+  assert.fail(`Missing ${status} in ${output}`);
+}
+
+test('probe requires its own linked PONG, times out as unknown and accepts archived replies', async t => {
+  const { run, bus } = await fixture(t);
+  const probe = timeout => run('probe', '--peer', 'bob', '--poll-ms', '1000', '--timeout-ms', timeout);
+  const first = probe('2500');
+  const unknown = assert.rejects(first, error => {
+    assert.equal(error.code, 1);
+    assert.equal(JSON.parse(error.stdout).state, 'unknown');
+    assert.doesNotMatch(error.stderr, /offline|watch --thread/i);
+    return true;
+  });
+  await untilStatus(first, 'queued');
+  const [ping] = await bus.peek('bob');
+  assert.equal(ping.subject, subject);
+  assert.deepEqual(JSON.parse(ping.body), { type: 'PING', text: 'probe' });
+  const pong = ({ thread, id }, overrides = {}, fields = {}) => bus.send({ from: 'bob', to: 'alice', thread, subject,
+    body: JSON.stringify({ type: 'PONG', text: 'online', replyTo: id, ...fields }), ...overrides });
+  await pong(ping, { from: 'carol' });
+  await pong(ping, { subject: 'unrelated' });
+  await pong(ping, { thread: 'unrelated' });
+  await pong(ping, {}, { replyTo: 'unrelated' });
+  await pong(ping, {}, { type: 'RESPONSE' });
+  await pong(ping, {}, { text: 'wrong' });
+  await unknown;
+  await bus.inbox('bob', { deliver() {} });
+  await pong(ping);
+  const second = probe('8000');
+  await untilStatus(second, 'queued');
+  const [next] = await bus.peek('bob');
+  assert.notEqual(next.thread, ping.thread);
+  const reply = await pong(next);
+  await bus.inbox('alice', { deliver() {} });
+  assert.deepEqual(JSON.parse((await second).stdout),
+    { id: next.id, thread: next.thread, from: 'alice', peer: 'bob', state: 'online', messageId: reply.id });
+});
+
+test('send forwards remote project aliases on both request types', async t => {
+  const { read, bus } = await fixture(t);
+  const project = 'Remote_2-src';
+  const send = ['send', '--peer', 'bob', '--project', project];
+  await read(...send, '--text', 'Which file?');
+  await read(...send, '--objective', 'verify');
+  const [chat] = await bus.peek('bob');
+  const [goal] = await bus.peek('alice');
+  assert.deepEqual(JSON.parse(chat.body), { type: 'CHAT', text: 'Which file?', project, track: true });
+  assert.deepEqual(JSON.parse(goal.body), { type: 'GOAL', peer: 'bob', text: 'verify', project, track: true });
+});
 
 test('send --text tracks the latest question across archives and ignores unrelated answers', async t => {
   const { read, run, bus } = await fixture(t);
@@ -46,7 +103,7 @@ test('send --text tracks the latest question across archives and ignores unrelat
   assert.equal(question.from, 'alice');
   assert.equal(question.thread, thread);
   assert.equal(question.subject, subject);
-  assert.deepEqual(JSON.parse(question.body), { type: 'CHAT', text });
+  assert.deepEqual(JSON.parse(question.body), { type: 'CHAT', text, track: true });
   assert.deepEqual(followup, { id: question.id, thread, from: 'alice', peer: 'bob', state: 'queued' });
   await bus.inbox('bob', { deliver() {} });
   await respond(question.id, 'wrong sender', { from: 'carol' });
@@ -67,11 +124,7 @@ test('send --text tracks the latest question across archives and ignores unrelat
 test('send --text --wait pins its own question and leaves the response unread', async t => {
   const { run, bus } = await fixture(t);
   const waiting = run('send', '--peer', 'bob', '--text', 'Which file?', '--wait', '--timeout-ms', '8000', '--poll-ms', '1000');
-  let progress = '';
-  for await (const chunk of waiting.child.stderr.iterator({ destroyOnReturn: false })) {
-    progress += chunk;
-    if (progress.includes('queued')) break;
-  }
+  await untilStatus(waiting, 'queued');
   const [question] = await bus.peek('bob');
   const { thread, id } = question;
   const next = await bus.send({ from: 'alice', to: 'bob', thread, subject,
@@ -79,10 +132,39 @@ test('send --text --wait pins its own question and leaves the response unread', 
   const respond = (replyTo, text) => bus.send({ from: 'bob', to: 'alice', thread, subject,
     body: JSON.stringify({ type: 'RESPONSE', replyTo, text }) });
   await respond(next.id, 'latest');
+  const received = untilStatus(waiting, 'received');
+  await bus.send({ from: 'bob', to: 'alice', thread, subject,
+    body: JSON.stringify({ type: 'PROGRESS', replyTo: id, text: 'received' }) });
+  await received;
   const reply = await respond(id, 'report.txt');
   const result = JSON.parse((await waiting).stdout);
   assert.deepEqual(result, { id, thread, from: 'alice', peer: 'bob', state: 'RESPONSE', messageId: reply.id, text: 'report.txt' });
   assert.ok((await bus.peek('alice')).some(mail => mail.id === reply.id));
+});
+
+test('watch follows an archived incoming chat and its failed RESPONSE overrides progress', async t => {
+  const { run, read, bus } = await fixture(t);
+  const { thread, id } = await read('send', '--peer', 'bob', '--text', 'original');
+  const send = (from, to, body) => bus.send({ from, to, thread, subject, body: JSON.stringify(body) });
+  await send('bob', 'alice', { type: 'RESPONSE', text: 'old answer', replyTo: id });
+  const question = await send('bob', 'alice', { type: 'CHAT', text: 'follow up' });
+  await send('alice', 'bob', { type: 'PROGRESS', text: 'running', replyTo: question.id });
+  await bus.inbox('alice', { deliver() {} });
+  await bus.inbox('bob', { deliver() {} });
+  const waiting = run('watch', '--thread', thread, '--poll-ms', '1000', '--timeout-ms', '8000');
+  const failed = assert.rejects(waiting, error => {
+    assert.equal(error.code, 2);
+    const result = JSON.parse(error.stdout);
+    assert.equal(result.id, question.id);
+    assert.equal(result.state, 'RESPONSE');
+    assert.equal(result.failed, true);
+    assert.equal(result.text, 'project unavailable');
+    assert.ok(!('progress' in result));
+    return true;
+  });
+  await untilStatus(waiting, 'running');
+  await send('alice', 'bob', { type: 'RESPONSE', text: 'project unavailable', replyTo: question.id, failed: true });
+  await failed;
 });
 
 test('send rejects invalid or nested submissions before writing', async t => {
@@ -95,11 +177,70 @@ test('send rejects invalid or nested submissions before writing', async t => {
   await assert.rejects(run(...send, '--text', '   '), { stderr: /--text/ });
   await assert.rejects(run(...send, '--text', 'hi', '--thread', '../other'), { stderr: /--thread/ });
   await assert.rejects(run(...send, '--objective', 'verify', '--thread', 'existing'), { stderr: /--thread/ });
+  await assert.rejects(run(...send, '--text', 'hi', '--project', '../other'), { stderr: /--project/ });
+  await assert.rejects(run(...send, '--objective', 'verify', '--project', 'C:\\private'), { stderr: /--project/ });
+  await assert.rejects(run('probe', '--peer', 'outsider'), { stderr: /approved/ });
+  await assert.rejects(run('probe', '--peer', 'bob', '--timeout-ms', '0'), { stderr: /timeout-ms/ });
   options.env.PILOT_IN_LISTENER = '1';
   await assert.rejects(run(...send, '--text', 'hi'), { stderr: /Nested/ });
   await assert.rejects(run(...send, '--objective', 'verify'), { stderr: /Nested/ });
+  await assert.rejects(run('probe', '--peer', 'bob'), { stderr: /Nested/ });
   delete options.env.PILOT_IN_LISTENER;
   for (const name of ['alice', 'bob', 'outsider']) assert.deepEqual(await bus.peek(name), []);
+});
+
+test('progress expires during a long poll for an inbound archived task', async t => {
+  const { run, bus, storage } = await fixture(t);
+  const thread = 'inbound';
+  const goal = await bus.send({ from: 'bob', to: 'bob', thread, subject,
+    body: JSON.stringify({ type: 'GOAL', peer: 'alice', text: 'verify' }) });
+  const task = await bus.send({ from: 'bob', to: 'alice', thread, subject,
+    body: JSON.stringify({ type: 'TASK', text: 'check', replyTo: goal.id }) });
+  await bus.inbox('alice', { deliver() {} });
+  await storage.put('read/bob/receipt.json', Buffer.from(JSON.stringify({ from: 'alice', to: 'bob', thread, subject,
+    id: 'receipt', ts: new Date(Date.now() - 298000).toISOString(),
+    body: JSON.stringify({ type: 'PROGRESS', replyTo: task.id, text: 'running' }) })));
+  await assert.rejects(run('watch', '--thread', thread, '--timeout-ms', '3200'), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /TASK \(running\)[\s\S]*timed out.*\(TASK\)/);
+    return true;
+  });
+});
+
+test('watch reports progress only for the current linked task, once across polls and archives', async t => {
+  const { run, read, bus, storage } = await fixture(t);
+  const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
+  const reply = (from, to, type, replyTo, text) => bus.send({ from, to, thread, subject,
+    body: JSON.stringify({ type, replyTo, text }) });
+  const first = await reply('alice', 'bob', 'TASK', id, 'check');
+  const result = await reply('bob', 'alice', 'RESULT', first.id, 'evidence');
+  const next = await reply('alice', 'bob', 'TASK', result.id, 'more evidence');
+  await reply('bob', 'alice', 'PROGRESS', next.id, 'received');
+  await reply('bob', 'alice', 'PROGRESS', first.id, 'running');
+  await reply('carol', 'alice', 'PROGRESS', next.id, 'running');
+  await reply('alice', 'bob', 'PROGRESS', next.id, 'running');
+  await reply('bob', 'alice', 'PONG', next.id, 'online');
+  await reply('bob', 'alice', 'PROGRESS', next.id, 'untrusted');
+  await bus.inbox('alice', { deliver() {} });
+  await bus.inbox('bob', { deliver() {} });
+  const watch = ['watch', '--thread', thread, '--poll-ms', '1000'];
+  await assert.rejects(run(...watch, '--timeout-ms', '2500'), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /timed out.*TASK.*received/);
+    assert.doesNotMatch(error.stderr, /running|untrusted|online/);
+    assert.equal(error.stderr.split('\n').filter(line => line.startsWith(`[${thread}]`) && line.includes('received')).length, 1);
+    return true;
+  });
+  const last = await reply('bob', 'alice', 'RESULT', next.id, 'final evidence');
+  const finalTask = await reply('alice', 'bob', 'TASK', last.id, 'recheck');
+  await storage.put('read/alice/stale.json', Buffer.from(JSON.stringify({ from: 'bob', to: 'alice', thread, subject,
+    id: 'stale', ts: new Date(Date.now() - 301000).toISOString(),
+    body: JSON.stringify({ type: 'PROGRESS', replyTo: finalTask.id, text: 'running' }) })));
+  await assert.rejects(run(...watch, '--timeout-ms', '1500'), error => {
+    assert.match(error.stderr, /timed out.*TASK/);
+    assert.doesNotMatch(error.stderr, /received|running/);
+    return true;
+  });
 });
 
 test('watch follows only the approved, linked chain across archives and pending mail', async t => {
@@ -110,7 +251,7 @@ test('watch follows only the approved, linked chain across archives and pending 
   const [seed] = await bus.peek('alice');
   assert.equal(seed.id, goal.id);
   assert.equal(seed.from, 'alice');
-  assert.deepEqual(JSON.parse(seed.body), { type: 'GOAL', peer: 'bob', text: 'verify the answer' });
+  assert.deepEqual(JSON.parse(seed.body), { type: 'GOAL', peer: 'bob', text: 'verify the answer', track: true });
   const reply = (from, to, type, replyTo, overrides) => bus.send({ from, to, thread, subject,
     body: JSON.stringify({ type, text: 'evidence', replyTo }), ...overrides });
   const task = await reply('alice', 'bob', 'TASK', seed.id);
@@ -154,15 +295,10 @@ test('send --objective --wait reports its receipt and returns BLOCKED without ru
     return true;
   });
   // Wait for the actual listener receipt rather than sleeping for a guessed startup time.
-  let progress = '';
-  for await (const chunk of waiting.child.stderr.iterator({ destroyOnReturn: false })) {
-    progress += chunk;
-    if (!progress.includes('queued')) continue;
-    const [seed] = await bus.peek('alice');
-    await bus.send({ from: 'alice', to: 'bob', subject, thread: seed.thread,
-      body: JSON.stringify({ type: 'BLOCKED', replyTo: seed.id, text: 'missing prerequisite' }) });
-    break;
-  }
+  await untilStatus(waiting, 'queued');
+  const [seed] = await bus.peek('alice');
+  await bus.send({ from: 'alice', to: 'bob', subject, thread: seed.thread,
+    body: JSON.stringify({ type: 'BLOCKED', replyTo: seed.id, text: 'missing prerequisite' }) });
   await blocked;
 });
 

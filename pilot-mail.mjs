@@ -13,7 +13,8 @@ const run = promisify(execFile);
 const subject = 'agent-mail-pilot/collab';
 const isName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
 const hasText = value => typeof value === 'string' && value.trim().length > 0;
-const terminal = state => state === 'DONE' || state === 'BLOCKED' || state === 'RESPONSE';
+const terminal = state => state === 'DONE' || state === 'BLOCKED' || state === 'RESPONSE' || state === 'online';
+const progressTtl = 5 * 60_000;
 const print = value => console.log(JSON.stringify(value, null, 2));
 
 function duration(value, flag, minimum) {
@@ -26,13 +27,15 @@ function duration(value, flag, minimum) {
 
 // Acknowledgement moves the same message from inbox to read. Read Git at one
 // revision; on disk follow a move that races the list/get pair. Never ack.
-async function history(backend, names, thread) {
+async function history(backend, names, thread, ping) {
   const select = key => {
     const [box, recipient, file, extra] = key.split('/');
     return (box === 'inbox' || box === 'read') && names.has(recipient) && file?.endsWith('.json') && !extra;
   };
   const messages = new Map();
   const chats = new Map();
+  const progress = [];
+  let pong;
   function add(key, bytes) {
     let mail, body;
     try {
@@ -42,6 +45,18 @@ async function history(backend, names, thread) {
       body = JSON.parse(mail.body);
     } catch { return; }
     if (!hasText(body?.text)) return;
+    // Probe replies and progress never enter either business reply chain.
+    if (ping) {
+      if (body.type === 'PONG' && body.text === 'online' && body.replyTo === ping.id &&
+          mail.from === ping.peer && mail.to === ping.from) pong = mail.id;
+      return;
+    }
+    if (body.type === 'PROGRESS') {
+      if (typeof mail.ts === 'string' && isName(body.replyTo) && (body.text === 'received' || body.text === 'running')) {
+        progress.push({ from: mail.from, to: mail.to, replyTo: body.replyTo, stage: body.text, at: Date.parse(mail.ts) });
+      }
+      return;
+    }
     const chat = body.type === 'CHAT' || body.type === 'RESPONSE';
     if (chat) {
       if (mail.from === mail.to || (body.type === 'CHAT' ? body.replyTo !== undefined : !isName(body.replyTo))) return;
@@ -72,52 +87,69 @@ async function history(backend, names, thread) {
       }
     }
   }
-  return { messages, chats };
+  return { messages, chats, progress, pong };
 }
 
-function traceChat(chats, agent, thread, seed) {
-  // A resumed watch follows the latest outgoing question in agentcomm send
-  // order across inbox/read. Once selected, pin its ID just like --wait.
+// Only an unanswered request at the tip of the chain can have live progress.
+function pending(receipt, request, progress) {
+  const now = Date.now();
+  let latest;
+  for (const item of progress) {
+    if (item.replyTo !== request.id || item.from !== request.to || item.to !== request.from ||
+        !(item.at <= now && item.at > now - progressTtl)) continue;
+    if (!latest || item.at > latest.at || (item.at === latest.at && item.stage === 'running')) latest = item;
+  }
+  if (latest) receipt.progress = { stage: latest.stage, expires: latest.at + progressTtl };
+  return receipt;
+}
+
+function traceChat({ chats, progress }, agent, thread, seed) {
+  // Watch the latest question involving this mailbox across inbox/read.
+  // Pin both endpoints and the ID once selected, just like --wait.
   let question;
   for (const item of chats.values()) {
-    if (item.envelope.type !== 'CHAT' || item.from !== agent ||
-        (seed && (item.id !== seed.id || item.to !== seed.peer))) continue;
+    if (item.envelope.type !== 'CHAT' || (item.from !== agent && item.to !== agent) ||
+        (seed && (item.id !== seed.id || item.from !== seed.from || item.to !== seed.peer))) continue;
     if (!question || item.order > question.order) question = item;
   }
   if (!question) return;
-  const { id, to: peer } = question;
+  const { id, from, to: peer } = question;
   let reply;
   for (const item of chats.values()) {
     if (item.envelope.type !== 'RESPONSE' || item.envelope.replyTo !== id ||
-        item.from !== peer || item.to !== agent) continue;
+        item.from !== peer || item.to !== from) continue;
     if (reply) throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
     reply = item;
   }
-  const receipt = { id, thread, from: agent, peer };
-  return reply ? { ...receipt, state: 'RESPONSE', messageId: reply.id, text: reply.envelope.text }
-    : { ...receipt, state: 'queued' };
+  const receipt = { id, thread, from, peer };
+  if (!reply) return pending({ ...receipt, state: 'queued' }, question, progress);
+  return { ...receipt, state: 'RESPONSE', messageId: reply.id, text: reply.envelope.text,
+    ...(reply.envelope.failed === true ? { failed: true } : {}) };
 }
 
 // Order by causality, not filenames or clocks on different machines. The
 // coordinator decides after GOAL or RESULT; only the delegate answers TASK.
-function trace({ messages, chats }, agent, thread, seed) {
-  if (seed?.from) return traceChat(chats, agent, thread, seed);
+function trace(snapshot, agent, thread, seed) {
+  if (seed?.from) return traceChat(snapshot, agent, thread, seed);
+  const { messages, progress } = snapshot;
   const goals = [...messages.values()].filter(({ id, from, envelope }) => envelope.type === 'GOAL' &&
     (from === agent || envelope.peer === agent) && (!seed ||
       (id === seed.id && from === seed.coordinator && envelope.peer === seed.peer)));
-  if (!goals.length) return seed ? undefined : traceChat(chats, agent, thread);
+  if (!goals.length) return seed ? undefined : traceChat(snapshot, agent, thread);
   if (goals.length !== 1) throw new Error(`Ambiguous GOAL in ${thread}; refusing to infer completion`);
   const [goal] = goals;
   const { id, from: coordinator, envelope: { peer } } = goal;
   const latest = goalChain(messages, goal, thread).at(-1);
   const state = latest === goal ? 'queued' : latest.envelope.type;
-  return { id, thread, coordinator, peer, state, messageId: latest.id,
-    ...(terminal(state) ? { text: latest.envelope.text } : {}) };
+  const receipt = { id, thread, coordinator, peer, state, messageId: latest.id };
+  if (state === 'TASK') return pending(receipt, latest, progress);
+  if (terminal(state)) receipt.text = latest.envelope.text;
+  return receipt;
 }
 
 // SDK environment (proxy, cache, Git timeout) is process-local. A worker keeps
 // it profile-specific and lets the caller bound even a stalled SDK operation.
-async function readMailbox({ agent, peers, thread, pollMs, seed }) {
+async function readMailbox({ agent, peers, thread, pollMs, seed, probe }) {
   const { AGENTCOMM_CLI: cli, AGENTCOMM_BACKEND: uri } = process.env;
   const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
   // The listener launches agentcomm in the profile workspace, whereas workers
@@ -133,12 +165,24 @@ async function readMailbox({ agent, peers, thread, pollMs, seed }) {
     parentPort.postMessage({ peers: [...roster.values()] });
     return;
   }
+  let previous;
   for (;;) {
-    const names = new Set(seed ? [seed.coordinator ?? agent, seed.peer] : [agent, ...peers]);
-    const result = trace(await history(backend, names, thread), agent, thread, seed);
-    parentPort.postMessage(result ?? { thread, state: 'waiting for an approved GOAL or CHAT' });
-    if (result) {
-      if (terminal(result.state)) return;
+    const names = new Set(seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]);
+    const snapshot = await history(backend, names, thread, probe ? seed : undefined);
+    if (probe) {
+      if (snapshot.pong) {
+        parentPort.postMessage({ ...seed, state: 'online', messageId: snapshot.pong });
+        return;
+      }
+    } else {
+      const result = trace(snapshot, agent, thread, seed);
+      // Refresh the expiry when a new receipt arrives, even at the same stage.
+      if (!previous || previous.state !== result?.state || previous.progress?.stage !== result?.progress?.stage ||
+          previous.progress?.expires !== result?.progress?.expires) {
+        parentPort.postMessage(result ?? { thread, state: 'waiting for an approved GOAL or CHAT' });
+        previous = result ?? {};
+      }
+      if (terminal(result?.state)) return;
       seed ??= result;
     }
     await delay(pollMs);
@@ -156,31 +200,44 @@ if (workerData?.pilotMailbox) {
   }
 }
 
-async function observe({ config, env }, { thread, seed, timeoutMs, pollMs }) {
+async function observe({ config, env, action }, { thread, seed, timeoutMs, pollMs }) {
+  const probe = action === 'probe';
   const { agent, peers } = config;
   const signal = AbortSignal.timeout(timeoutMs);
   const worker = new Worker(new URL(import.meta.url), {
-    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs } },
+    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe } },
   });
-  const resume = thread ? ` Resume with watch --thread ${thread}; do not resubmit.` : '';
-  let state = seed?.state ?? 'checking mailbox';
-  const progress = () => console.error(`[${thread}] ${state}`);
-  if (thread) progress();
-  const heartbeat = thread && setInterval(progress, 30000);
+  const resume = thread && !probe ? ` Resume with watch --thread ${thread}; do not resubmit.` : '';
+  let current = seed, lastStatus, expiry;
+  const status = () => {
+    const { state = 'checking mailbox', progress } = current ?? {};
+    return progress?.expires > Date.now() ? `${state} (${progress.stage})` : state;
+  };
+  const report = (heartbeat = false) => {
+    const next = status();
+    if (heartbeat || next !== lastStatus) console.error(`[${thread}] ${next}`);
+    lastStatus = next;
+  };
+  if (thread) report();
+  const heartbeat = thread && setInterval(report, 30000, true);
   try {
     for await (const [result] of on(worker, 'message', { signal, close: ['exit'] })) {
       if (result.error) throw new Error(result.error + resume);
       if (!thread || terminal(result.state)) return result;
-      if (state !== result.state) {
-        state = result.state;
-        progress();
+      current = result;
+      report();
+      clearTimeout(expiry);
+      if (result.progress) {
+        expiry = setTimeout(report, result.progress.expires - Date.now());
       }
     }
     throw new Error(`Mailbox reader exited unexpectedly.${resume}`);
   } catch (error) {
     if (!signal.aborted) throw error;
-    throw new Error(`Mailbox ${thread ? 'watch' : 'discovery'} timed out after ${timeoutMs} ms (${state}).${resume}`);
+    if (probe) return { ...seed, state: 'unknown' };
+    throw new Error(`Mailbox ${thread ? 'watch' : 'discovery'} timed out after ${timeoutMs} ms (${status()}).${resume}`);
   } finally {
+    clearTimeout(expiry);
     clearInterval(heartbeat);
     await worker.terminate();
   }
@@ -200,16 +257,15 @@ async function submit({ config, env }, argv, operation, input) {
   }
 }
 
-async function sendChat(ctx, peer, text, thread = `chat-${randomUUID()}`) {
+async function sendDirect(ctx, peer, thread, envelope) {
   const { agent, cli, backend } = ctx.config;
-  if (!hasText(text) || text.length > 12000) throw new Error('Provide --text TEXT (1–12000 characters)');
-  if (!isName(thread)) throw new Error('Use --thread ID with letters, digits, underscores or hyphens');
-  const body = JSON.stringify({ type: 'CHAT', text });
+  const body = JSON.stringify(envelope);
+  const operation = envelope.type === 'PING' ? 'Probe' : 'Chat';
   const delivery = await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
-    '--thread', thread, '--subject', subject, 'send', peer], 'Chat submission', body);
+    '--thread', thread, '--subject', subject, 'send', peer], `${operation} submission`, body);
   if (!isName(delivery?.id) || delivery.from !== agent || delivery.to !== peer || delivery.thread !== thread ||
       delivery.subject !== subject || delivery.body !== body) {
-    throw new Error('Unexpected chat receipt; check the mailbox before retrying');
+    throw new Error(`Unexpected ${operation} receipt; check the mailbox before retrying`);
   }
   return { id: delivery.id, thread, from: agent, peer, state: 'queued' };
 }
@@ -233,27 +289,40 @@ export async function mail(ctx) {
     return print({ name: agent, status: record.status, state: 'published' });
   }
   if (action === 'peers') return print(await observe(ctx, { timeoutMs: 180000 }));
-  if (!['send', 'watch'].includes(action)) throw new Error('Use send, watch, peers or capability publish --description TEXT');
-  const timeoutMs = duration(opts.timeoutMs ?? 1800000, '--timeout-ms', 1);
-  const pollMs = duration(opts.pollMs ?? 15000, '--poll-ms', 1000);
+  const probe = action === 'probe';
+  if (!probe && !['send', 'watch'].includes(action)) throw new Error('Use send, probe, watch, peers or capability publish --description TEXT');
+  const timeoutMs = duration(opts.timeoutMs ?? (probe ? 60000 : 1800000), '--timeout-ms', 1);
+  const pollMs = duration(opts.pollMs ?? (probe ? 3000 : 15000), '--poll-ms', 1000);
   let thread = opts.thread, seed;
-  if (action === 'send') {
+  if (action === 'send' || probe) {
     if (env.PILOT_IN_LISTENER === '1' || process.env.PILOT_IN_LISTENER === '1') {
       throw new Error('Nested sends are disabled inside listener runs');
     }
-    const { peer, objective, text } = opts;
+    const { peer, objective, text, project } = opts;
     if (!isName(peer) || !peers.includes(peer) || peer.toLowerCase() === agent.toLowerCase()) {
       throw new Error('Choose another approved mailbox with --peer NAME');
     }
+    if (probe) {
+      const ping = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe' });
+      const result = await observe(ctx, { thread: ping.thread, seed: ping, timeoutMs, pollMs });
+      if (result.state === 'unknown') process.exitCode = 1;
+      return print(result);
+    }
+    if (project !== undefined && !isName(project)) throw new Error('Use --project ALIAS with mailbox name syntax');
     if ((text === undefined) === (objective === undefined)) {
       throw new Error('Choose exactly one of --text TEXT or --objective TEXT');
     }
     if (text !== undefined) {
-      seed = await sendChat(ctx, peer, text, thread);
+      if (!hasText(text) || text.length > 12000) throw new Error('Provide --text TEXT (1–12000 characters)');
+      thread ??= `chat-${randomUUID()}`;
+      if (!isName(thread)) throw new Error('Use --thread ID with letters, digits, underscores or hyphens');
+      seed = await sendDirect(ctx, peer, thread, { type: 'CHAT', text, project, track: true });
     } else {
       if (thread !== undefined) throw new Error('--thread is only supported with --text');
       if (!hasText(objective) || objective.length > 12000) throw new Error('Provide --objective TEXT (1–12000 characters)');
-      seed = await submit(ctx, [join(root, 'mail-listener.mjs'), 'goal', agent, peer, objective], 'Goal submission');
+      const argv = [join(root, 'mail-listener.mjs'), 'goal', agent, peer, objective];
+      if (project !== undefined) argv.push(project);
+      seed = await submit(ctx, argv, 'Goal submission');
       if (seed?.state !== 'queued' || seed.coordinator !== agent || seed.peer !== peer || !isName(seed.id) || !isName(seed.thread)) {
         throw new Error('Unexpected goal receipt; check the mailbox before retrying');
       }
@@ -263,6 +332,6 @@ export async function mail(ctx) {
   }
   if (!isName(thread)) throw new Error('Use watch --thread ID from a send receipt');
   const result = await observe(ctx, { thread, seed, timeoutMs, pollMs });
-  if (result.state === 'BLOCKED') process.exitCode = 2;
+  if (result.state === 'BLOCKED' || result.failed) process.exitCode = 2;
   print(result);
 }

@@ -1,21 +1,14 @@
 # agent-mail-pilot
 
-**让不同电脑上的编程 Agent 直接协作，不用人来回复制消息。**
-
-团队成员共用一个 Git 邮箱仓库，各自在自己的电脑上运行 Agent 和模型，无需另建消息服务器。任意两个互相授权的成员都能发起协作。例如，你的 Oh My Pi 可以请同事的 Codex 检查本地尚未提交的接口改动，在同一线程里追问，再根据对方返回的测试结果判断是否兼容。
+[中文](./JOIN.md) | **English**
 
 **Let coding agents on different computers work together without asking people to relay messages.**
 
 The team shares a Git repository as a mailbox. Each member runs their own agent and model, with no separate messaging server. Either member of an approved pair can start a task. For example, your Oh My Pi can ask a teammate’s Codex to check an uncommitted API change on their machine, follow up in the same thread, and use the test results to assess compatibility.
 
-> **公开仓库中的消息和历史记录对所有人可见。** 请勿发送密钥、个人路径或私有代码。  
 > **Messages and history in a public repository are visible to everyone.** Never send secrets, personal paths or private code.
 
-[中文接入指南](./JOIN.md) · [Windows quick start](#quick-start-windows)
-
 ## Quick start: Windows
-
-准备 Node.js 24、npm、Git，以及已能正常使用的 Codex CLI、Claude Code 或 Oh My Pi。收发消息需要仓库**写权限**，仅能克隆还不够。每人使用唯一的邮箱名，无需共享模型账号或安装 CC Switch。
 
 Use Node.js 24, npm, Git and your own working Codex CLI, Claude Code or Oh My Pi installation. You need **write access** to exchange mail; being able to clone is not enough. Agree on unique mailbox names first. No shared model account or CC Switch installation is required.
 

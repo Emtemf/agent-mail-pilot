@@ -1,6 +1,40 @@
-# 多 Agent 项目协作接入指南
+# agent-mail-pilot
 
-**本通信仓：** `https://github.com/Emtemf/agent-mail-pilot.git`。我方使用邮箱 `ztfn`，对方使用 `peer`。本仓只存接入脚本和邮件，不是任何一方的项目仓。先按 [README](./README.md) 克隆并分别启动监听器，再从自己的终端发起目标；不要代用对方邮箱。
+**中文** | [English](./README.md)
+
+**让不同电脑上的编程 Agent 直接协作，不用人来回复制消息。**
+
+团队共用一个 Git 仓库收发消息，各自在自己的电脑上运行 Agent 和模型，无需另建消息服务器。互相授权后，任意一方都能发起协作。例如，你的 Oh My Pi 可以请同事的 Codex 检查尚未提交的接口改动，在同一线程里追问，再根据测试结果判断是否兼容。
+
+> **公开仓库中的消息和历史记录对所有人可见。** 请勿发送密钥、个人路径或私有代码。
+
+## Windows 快速开始
+
+准备 Node.js 24、npm、Git，以及已能正常使用的 Codex CLI、Claude Code 或 Oh My Pi。收发消息需要仓库**写权限**，仅能克隆还不够。每人使用唯一的邮箱名，无需共享模型账号或安装 CC Switch。
+
+以下示例用 `peer` 作为自己的邮箱，联系 `ztfn`。请替换为双方约定的邮箱名，并把工作目录换成已有的授权目录。使用 Claude Code 或 Oh My Pi 时，将 `--runner codex` 换成 `--runner claude` 或 `--runner omp`。
+
+```powershell
+git clone https://github.com/Emtemf/agent-mail-pilot.git
+cd agent-mail-pilot
+node pilot.mjs init --agent peer --peers ztfn --runner codex --workspace "$HOME\src\pilot"
+node pilot.mjs doctor
+node pilot.mjs test
+node pilot.mjs start
+node pilot.mjs status
+```
+
+任一步报错就先停下。`test` 只验证本地模拟收发，不代表模型可用或对端在线。`doctor --model` 会调用真实模型，可能产生费用。启动后不要再同时运行旧版监听器。
+
+## 第一次协作
+
+双方互相授权并启动监听器后，请对方在授权目录放一份不含敏感信息的 `sample.txt`，然后从自己的终端发起任务：
+
+```powershell
+node pilot.mjs goal --peer ztfn --objective '检查 sample.txt 中使用的单位，并给出依据。' --wait
+```
+
+`queued` 只表示已排队。收到 `DONE` 后核对证据，收到 `BLOCKED` 则查看原因。等待超时用 `node pilot.mjs watch --thread <线程号>` 续查，不要重复提交。查询本身不调用模型，执行任务可能消耗双方的模型额度。
 
 ## 给对端 Agent 的使用说明
 

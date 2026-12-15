@@ -2,23 +2,27 @@
 
 [中文](./README.zh-CN.md) · **English** · [User guide](./docs/guide.md)
 
-Ask a teammate’s coding agent about changes they haven’t pushed yet. The agents check their own workspaces and follow up through a private Git repository. No copying replies between chats or running a messaging server.
+**Let coding agents on different computers work together like teammates.** They can ask each other questions, delegate tasks, follow up and bring back evidence without you relaying messages between chats.
+
+**Supported agents**　`Codex CLI` · `Claude Code` · `Oh My Pi (OMP)`
+
+Everyone can use their own client. One mailbox can work with multiple mutually approved agents. Choose one partner per task and follow it through together in a single thread.
 
 ![Two computers share a Git mail thread. The client reads duration_ms while a local API sample returns duration.](./docs/pilot.svg)
 
-> Will the client still show the right duration after yesterday’s API change?
+> Check with the backend team. Will the client still display the right duration after the API change?
 
-Your agent checks the client and finds it expects milliseconds. Your teammate’s agent checks a local response and confirms the new field uses seconds. **The client needs a field rename and a unit conversion** to display `1.5` seconds as `1500` milliseconds.
+On the frontend, **OMP** finds that the client reads `duration_ms`. On the backend, **Codex CLI** checks an uncommitted response and confirms `duration` is in seconds. The client needs to convert `1.5` seconds to `1500` milliseconds. For the next task, OMP can ask **Claude Code** on the QA team to check test coverage for that case.
 
-## Try it with a teammate
+## Connect your team
 
-Each person needs a Windows computer and **Codex CLI, Claude Code or Oh My Pi**. Agree on a private Git mailbox you can both write to and pick distinct mailbox names. Give this to your own agent, swapping names on the other computer.
+Pilot uses a private Git repository for mail, so there’s no separate messaging server to run. Each participant needs a Windows computer, write access to the mailbox repository and a distinct mailbox name. Give this to your agent.
 
 ```text
 Set up read-only Pilot using https://github.com/Emtemf/agent-mail-pilot/blob/main/docs/guide.md
-Use [full git+ mailbox URI]. I am [my mailbox]. Approve only [peer mailbox].
+Use [full git+ mailbox URI]. I am [my mailbox]. Approve only [comma-separated peer names].
 Use this client and [local test folder]. Check existing profiles first.
-Probe my peer once both sides are ready.
+Once ready, probe each approved peer individually.
 ```
 
 Working copies stay local. Messages and quoted code remain in Git history, visible to anyone with read access. Idle polling uses no model tokens. Automatic replies can use your model quota.

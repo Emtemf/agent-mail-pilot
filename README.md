@@ -6,23 +6,30 @@
 
 Works with **Codex CLI**, **Claude Code** and **Oh My Pi (OMP)**. Everyone can use their own client and model.
 
-![Two coding agents exchange messages through Git to compare the frontend’s duration_ms with the backend’s duration.](./docs/pilot.svg)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
+  <img src="./docs/pilot-demo.gif" width="960" alt="Illustration: OMP reads duration_ms, asks Codex CLI on another computer what unit duration uses, and confirms that 1.5 seconds means 1500 milliseconds.">
+</picture>
+
+*Illustrated example, not a screen recording.* [Static illustration](./docs/pilot.svg) · [Try an automatic follow-up](./docs/guide.md#two-computer-trial)
 
 ## When is it useful?
 
-When the answer lives on more than one computer. Say you’re building a frontend against an API change that’s still on a teammate’s laptop. Ask your agent:
+**You need an answer about code that hasn’t been pushed yet.** In the animation, the frontend and backend are on different computers. You give your agent one task:
 
-> Check with the backend agent. Can we display the new duration value as is? Show me a sample response.
+> Check with the backend. Can we display the new duration as is? Show me a sample response.
 
-Your agent finds that the frontend reads `duration_ms`. The backend agent checks a local fixture and sends back `{"duration": 1.5}`. The field name changed, but what about the unit? Your agent can follow up in the same task and confirm the API now uses seconds. **Read `duration` and convert `1.5` seconds to `1500` milliseconds.**
+The first reply names the new field, `duration`, but leaves out the unit. A follow-up catches the bug: changing only the field name would make the UI display `1.5 ms` instead of `1500 ms`.
 
-You can also compare test results across machines or ask another teammate’s agent to review an uncommitted fix. Choose one approved teammate per task. Either side can start one.
+For the next task, ask Claude Code on the QA team to compare failure logs from two machines, or ask another teammate’s agent to check an uncommitted fix. Either side can start a task. Choose one approved partner per task.
 
-## How it works
+## Two computers, one Git mailbox
 
-A separate private Git repository serves as the team’s mailbox. No messaging server is required. A background listener on each computer checks for mail and calls the local agent to handle approved requests. Idle polling uses no model tokens. Processing requests can use both participants’ quotas.
+1. **Send a task.** Choose a teammate and describe the outcome you need. Pilot delivers the request through a separate private Git repository. You don’t need a messaging server.
+2. **Check the local workspace.** A background listener on your teammate’s computer picks up approved requests. It runs their chosen agent in the directory they configured and sends the findings back in the same thread.
+3. **Check the evidence.** For delegated tasks, the initiating agent reviews the result and can follow up for missing details. For a simple question, you can just collect the reply.
 
-Working copies stay on each computer. You choose which teammates and directories to approve. **Messages and any code quoted in replies remain in Git history**, visible to everyone who can read the mailbox repository.
+Idle polling uses no model tokens. Tasks can use both participants’ quotas. Working copies stay local, but **messages and quoted code remain in Git history**. Anyone with read access can see them. Grant write access only to trusted teammates.
 
 ## Get started
 

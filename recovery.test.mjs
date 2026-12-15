@@ -47,6 +47,12 @@ async function fixture(t) {
   return { cwd, env, start, stop, until, mail };
 }
 
+test('a raw listener cannot start without an explicit mailbox backend', async () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AGENTCOMM_/i.test(key)));
+  const listener = fileURLToPath(new URL('./mail-listener.mjs', import.meta.url));
+  await assert.rejects(exec(process.execPath, [listener], { env, timeout: 5000 }), { stderr: /Set AGENTCOMM_BACKEND explicitly/ });
+});
+
 for (const mode of ['before', 'after']) test(`restart when send fails ${mode} delivery`, async t => {
   const { cwd, env, start, stop, until, mail } = await fixture(t);
   const input = await mail('sender', '--thread', 'retry', 'send', 'reader', 'read the report');

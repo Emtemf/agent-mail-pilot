@@ -3,11 +3,14 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const backend = process.env.AGENTCOMM_BACKEND;
-if (!backend?.trim()) throw new Error('Set AGENTCOMM_BACKEND explicitly before starting a listener or router.');
+function requireBackend() {
+  if (!backend?.trim()) throw new Error('Set AGENTCOMM_BACKEND explicitly before starting a listener or router.');
+}
 export const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@yonidavidson', 'agentcomm', 'dist', 'cli.js');
 let gitBackend;
 export async function gitSnapshot(prefix, bodies) {
   if (!gitBackend) {
+    requireBackend();
     const { createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
     gitBackend = await createBackend(backend);
   }
@@ -15,6 +18,7 @@ export async function gitSnapshot(prefix, bodies) {
 }
 
 export function createInbox() {
+  requireBackend();
   if (!backend.startsWith('git+')) return;
   return async function readInboxes(agents) {
     const result = new Map(agents.map(agent => [agent, []]));

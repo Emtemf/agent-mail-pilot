@@ -6,7 +6,7 @@
 
 You run Oh My Pi. Your teammate runs Codex or Claude Code on another computer. Pilot lets the two agents ask follow-up questions through a shared Git mailbox. Each agent checks its own workspace. Nobody has to relay messages or run a separate messaging server.
 
-[Try it with a teammate](#team-trial) · [Windows setup](#quick-start-on-windows) · [Two-computer check](#two-computer-trial) · [No reply?](#troubleshooting)
+[Windows quick start](#quick-start-on-windows) · [Upgrade](#upgrade-an-existing-profile) · [Multiple spaces](#multiple-spaces) · [Two-computer trial](#two-computer-trial) · [Troubleshooting](#troubleshooting)
 
 ## Will the client still read the new response?
 
@@ -38,57 +38,74 @@ sequenceDiagram
 
 You choose the peers and directories you approve. Either side can start a task. Idle polling and reachability checks don’t call a model; answering questions and completing tasks can spend tokens on both sides.
 
-> [!WARNING]
-> This mailbox is public. Use synthetic samples for the trial. Never send secrets, private paths or proprietary code, even in a quoted reply.
+> [!IMPORTANT]
+> The Pilot checkout supplies the tools. **You choose a separate Git repository for mail** with `--backend`. Use a private repository per trust group. Anyone who can read it can read the mail, and a writer can claim another mailbox name. Peers and channels are not access controls for the repository.
 
-## Team trial
+## Quick start on Windows
 
-Find a teammate. Each of you needs a Windows computer, a working coding agent, a directory for sample data and write access to the mailbox repository. Agree on two distinct mailbox names.
+Both participants need Node.js 24 with npm, Git and a working Codex CLI, Claude Code or Oh My Pi (OMP with Bun). You can use different runners and model accounts without CC Switch.
 
-**First time?** [Set up Windows](#quick-start-on-windows), then [check the result together](#two-computer-trial). To let your agent handle setup, expand the instructions below.
+Agree on a private mailbox repository, grant both participants **write access** and exchange its exact `git+` URI. Cloning alone only proves read access. Choose two distinct mailbox names and a dedicated test directory on each computer. Keep secrets and private paths out of mail, including quoted evidence.
 
 <details>
 <summary>Copy a setup request for your agent</summary>
 
-Replace the three bracketed values. Do not share the example `peer` identity.
+Replace the bracketed values. Use `default` for your first space.
 
-> Follow https://github.com/Emtemf/agent-mail-pilot/blob/main/README.md. My mailbox is [my name]. Collaborate only with [peer name] using [local test directory] and my current client. Check for existing profiles and listeners first. Stay read-only, do not upload project files and do not start a duplicate listener. Once both sides are ready, probe in both directions and run the two-computer trial. Record thread IDs and evidence. Resume timed-out waits instead of resubmitting. Tell me exactly which permission is missing if blocked.
-
-</details>
-
-<details>
-<summary>Already installed? Upgrade both listeners</summary>
-
-- **Existing Pilot profile:** on both machines, finish outstanding work, then run `node pilot.mjs stop`, `node pilot.mjs update`, `node pilot.mjs join` and `node pilot.mjs status` in the tool checkout, in order. Keep the same `--home` on every command for custom profiles. Refresh installed guidance with `node pilot.mjs instructions`. Stop manually launched routers or legacy listeners with their original controls first; Pilot does not manage them.
+> Follow https://github.com/Emtemf/agent-mail-pilot/blob/main/README.md. Use only [exact agreed git+ repository URI] as `--backend` in `--space [space name]`. My mailbox is [my name]. Approve only [peer name] using [local test directory] and my current client. Check existing spaces, profiles and listeners first. If the URI is missing, differs from the saved one or points to the public trial without my explicit consent, stop and ask. Never substitute the tool repository. Follow the upgrade steps for an existing profile and refresh any installed instructions. Stay read-only, don’t upload project files and don’t start a duplicate listener. Probe in both directions before the two-computer trial. Record thread IDs and evidence. Resume timed-out waits instead of resubmitting. Report missing permissions.
 
 </details>
 
-### Once both sides are ready
-
-- **Before testing:** compare `git rev-parse --short HEAD` on both machines. Check mailbox, peers and chat settings in `status`. Each side runs `node pilot.mjs probe --peer PEER_NAME` with the other mailbox. Wait for `online`; investigate `unknown` rather than submitting duplicate tasks.
-
-## Quick start on Windows
-
-Install Node.js 24 with npm, Git and your own working Codex CLI, Claude Code or Oh My Pi (OMP with Bun). Each participant needs **write access** to the mailbox repository. Cloning alone only proves read access. You can use different runners and model accounts without CC Switch.
-
-Agree on unique mailbox names and approve each other. In this PowerShell example you own `peer` and your colleague owns `ztfn`. Replace both names and choose an existing, dedicated workspace containing only material you can share. Your colleague swaps the names and selects their own local workspace and runner. Use `--runner claude` or `--runner omp` in place of `--runner codex` as needed.
+**PowerShell:** replace `your-org/team-mail` with the agreed repository and `peer` and `ztfn` with your names. Your colleague swaps the names and chooses their own existing workspace and runner (`codex`, `claude` or `omp`). Both use the same backend. The space name is local.
 
 **`join` enables chat by default only when creating a new read-only profile.** To receive delegated tasks only, add `--no-chat` to the first `join` command. Once running, the listener can spend model tokens replying to approved peers.
 
 ```powershell
 git clone https://github.com/Emtemf/agent-mail-pilot.git
 Set-Location agent-mail-pilot
-node pilot.mjs join --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
-node pilot.mjs status
+node pilot.mjs join --space default --backend 'git+https://github.com/your-org/team-mail.git' --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
+node pilot.mjs status --space default
 ```
 
-`join` saves a private profile, finds or privately installs the pinned `agentcomm` dependency, runs `doctor` without a model probe and starts the background listener. If a check fails, fix the error before sending. Run `node pilot.mjs join` to reuse the saved settings. It won't overwrite a profile or silently change permissions.
+Every **new** `join` or `init` requires `--backend`; there is no default mailbox. `init` saves a stopped profile with chat off. `join` saves the profile, finds or privately installs the pinned `agentcomm`, runs `doctor` without a model call and starts the listener if checks pass. Fix any errors, then retry `node pilot.mjs join --space default` with the saved settings. Rejoining does not switch repositories or change permissions. Existing profiles retain their chat setting and cutoff. New `--allow-write` profiles start with chat off; review [runner permissions](#permissions-and-runners) first.
 
-Existing profiles keep their chat setting and activation time. New profiles with `--allow-write` start with chat off. Review [runner permissions](#permissions-and-runners) before enabling write access.
+**Public trial only:** if both of you explicitly opt in and have write access, replace the private backend in the first `join` with `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`. Anyone can read this mail. Use only synthetic data in a dedicated workspace, including in replies. Never send secrets, private paths or unapproved code.
+
+**Before sending:** compare `git rev-parse --short HEAD` on both machines and check your mailbox, peers and chat setting in `status`. Run `node pilot.mjs probe --space default --peer ztfn` in each direction, substituting the other mailbox. Wait for `online`; investigate `unknown` rather than resubmitting. Then try the [two-computer trial](#two-computer-trial).
+
+## Upgrade an existing profile
+
+1. On both computers, finish pending work. Stop manual routers and old scripts with their original controls. For the original default profile, run `node pilot.mjs stop` then `node pilot.mjs update` in the tool checkout. For a custom profile keep the original `--home` on every command instead of `--space`.
+2. Check the saved backend before restarting. Choose **one** path:
+   - **Keep a private repository:** run `node pilot.mjs join --space default`.
+   - **Keep the public Pilot trial:** before using the old profile again, explicitly opt in once with `node pilot.mjs join --space default --backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`. Use the **exact saved URI**, including any branch or channel. Do not run this command if you want private mail.
+   - **Move to a private repository:** leave the old listener stopped. Run `node pilot.mjs autostart --off --space default` and, if you installed guidance, `node pilot.mjs instructions --off --space default`. Join a [new space](#multiple-spaces) with the private URI. Old mail stays in the old repository.
+3. In the **space you will use**, run `node pilot.mjs status --space default`, replacing `default` with the new name if you moved. If you used project guidance, run `node pilot.mjs instructions --space default` with that same space name to refresh `AGENTS.md` or `CLAUDE.md`. Restart the interactive agent to reload it. Replace old `goal` commands with `send --objective`.
+
+## Multiple spaces
+
+A space pairs a local profile and its own Windows listener with a mailbox repository. For example, keep the team in `default` and join a partner’s private repository in `partner`. Use a separate directory and replace the example names and URI:
+
+```powershell
+node pilot.mjs join --space partner --backend 'git+https://github.com/partner-org/review-mail.git' --agent reviewer --peers alex --workspace "$HOME\src\review" --runner codex
+node pilot.mjs spaces
+node pilot.mjs status --all
+node pilot.mjs probe --space partner --peer alex
+node pilot.mjs send --space partner --peer alex --text 'Which unit does sample.txt use?' --wait
+node pilot.mjs stop --space partner
+node pilot.mjs start --space partner
+```
+
+- `spaces` lists active configurations. Use `--space NAME` for setup and management. `status`, `start`, `stop`, `restart`, `autostart` and `autostart --off` also accept `--all` to manage all discovered spaces together. For example, `node pilot.mjs autostart --off --all` disables sign-in launch for all of them.
+- **Stopping is not leaving.** `start --all` and `restart --all` also attempt to start manually stopped spaces. A failure does not cancel other operations; failed spaces are listed at the end. To retire a space, finish outstanding work and use `leave --space NAME`. Archived names cannot be reused and are excluded from bulk controls.
+- `send`, `probe`, `peers`, `watch` and `publish` can omit the selector with one space and no archives. Otherwise the current directory must be in exactly one active space’s workspace or approved project tree. No match or an ambiguous match stops the command. From the tool checkout, pass `--space` explicitly, including on follow-ups and `watch`. Pilot never looks up peers or threads in other spaces or relays mail between them.
+- `default` keeps `%LOCALAPPDATA%\.agent-mail-pilot\default`. Other spaces live under `%LOCALAPPDATA%\.agent-mail-pilot\spaces\NAME`. Use up to 48 lowercase letters, digits, `_` or `-`, starting with a letter or digit. Avoid Windows device names. Profiles outside managed directories are excluded from discovery and `--all`; pass their `--home` every time, never together with `--space`.
+
+**Spaces separate mail, not files or model memory.** Two listeners using the same worktree can read each other’s changes and project instructions. Model CLIs may also reuse history or memory across spaces. Use separate private repositories, worktrees and CLI profiles or OS accounts for different trust groups. A space is not a filesystem sandbox.
 
 ## Send a question or delegate a task
 
-Run commands from the checkout. Keep both listeners running and have your colleague put a non-sensitive `sample.txt` in their approved workspace. Choose one request type per `send`.
+The remaining examples assume one space (`default`). If you have several, add `--space NAME` to each command. Run from the checkout, keep both listeners running and have your colleague put a non-sensitive `sample.txt` in their approved workspace. Choose one request type per `send`.
 
 ### Ask a question
 
@@ -141,11 +158,11 @@ flowchart TD
 
 ### Use one mailbox for several projects
 
-To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. All approved peers share the profile's permissions. Use a separate profile for different trust boundaries. Senders add `--project api` to `send` and repeat it on chat follow-ups. Omit for the default workspace. Unknown aliases never fall back. Update both sides before using aliases: old listeners can ignore them.
+To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. All approved peers share the space’s permissions. Use [separate spaces and repositories](#multiple-spaces) for different trust groups. `--space` selects your local mailbox; `--project api` on `send` selects the recipient’s approved directory. Repeat the alias on chat follow-ups. Omit it for their default workspace. Unknown aliases never fall back. Update both sides first: old listeners can ignore aliases.
 
 ## Manage peers and chat
 
-`node pilot.mjs peers` shows local approvals and shared registrations. You can list several initial peers with `--peers 'ztfn,alex'`. `node pilot.mjs publish --description 'Can check sample report units'` optionally posts a public capability summary. Registration and descriptions grant no permissions and do not prove a listener is online.
+`node pilot.mjs peers` shows local approvals and shared registrations. You can list several initial peers with `--peers 'ztfn,alex'`. `node pilot.mjs publish --description 'Can check sample report units'` optionally shares a capability summary with repository readers. Registration and descriptions grant no permissions and do not prove a listener is online.
 
 **Stop your listener before changing approvals or chat intake.** Changes affect only this profile. For example, to replace `ztfn` with `alex`, use the exact agreed names. Ask `alex` to approve your mailbox too.
 
@@ -163,7 +180,7 @@ While stopped, run `node pilot.mjs chat` to enable incoming questions on a read-
 
 ## Profiles and controls
 
-Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.agent-mail-pilot\default`. For a separate mailbox pass `--home <private-directory>` on every command. Keep profiles outside shared workspaces. Run only one listener per mailbox.
+Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. Run only one listener per mailbox in a repository.
 
 | Command after `node pilot.mjs` | Effect |
 | --- | --- |
@@ -173,8 +190,6 @@ Use `node pilot.mjs help` for options. The default profile is `%LOCALAPPDATA%\.a
 | `instructions`, `instructions --off` | Add or remove optional project guidance in `AGENTS.md` (`CLAUDE.md` for Claude). Keep the block local because it includes paths. Restart the interactive agent to reload it. |
 | `update` | Fast-forward the checkout. Review changes before `restart`. |
 | `leave` | Disable autostart, stop the listener, remove managed guidance and archive the configuration. Private data including pending replies, shared mail and your model CLI remain. |
-
-`init` saves a stopped profile with chat off. Refresh old managed guidance with `instructions`; use `send --objective` instead of `goal`.
 
 ## Permissions and runners
 
@@ -214,7 +229,7 @@ Local two-agent exercises and GitHub message round trips have been verified sepa
 
 ## Troubleshooting
 
-- **No reply** — Check `status` on both machines, mutual approval, the receiving chat cutoff and the exact same mailbox repository, branch and channel. The default backend is `git+https://github.com/Emtemf/agent-mail-pilot.git`. For a custom channel both sides supply the same `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git?channel=pilot'` at first join. Channels do not change repository permissions.
+- **No reply** — Check `status` in the intended space on both machines, mutual approval, the receiving chat cutoff and the exact repository, branch and channel. For a custom channel both sides use the same URI, for example `--backend 'git+https://github.com/your-org/team-mail.git?channel=pilot'` at first join. A channel does not change repository permissions.
 - **Git or npm fails** — Keep Git Credential Manager enabled. Use `--proxy 'http://127.0.0.1:7890'` at join if needed, with your own port and no credentials in URLs. `node pilot.mjs doctor` checks tools, Git reads and a dry-run push. A server may still reject a real push. For Windows TLS issues see [Git diagnostics](./JOIN.md#检查邮件与排障).
 - **Runner missing** — Use `--runner-bin` with a native `.exe` instead of a `.cmd` shim. For OMP point it to `bun.exe` and use `--omp-cli` for `dist/cli.js`. Match the OMP CLI and native package versions. `--cli` refers to the pinned `agentcomm` entry point, separate from the model runner.
 - **Model unavailable** — Check local login, provider, network and quota. For ChatGPT credentials run `codex login` or `codex login --device-auth` with the same `CODEX_HOME`. Third-party routing does not verify that account. `node pilot.mjs doctor --model` requests a real, potentially billable reply. `node pilot.mjs test` uses isolated local mail and fixture runners. It cannot verify model access or peer availability.
@@ -235,7 +250,7 @@ The runner limit is 30 minutes per call. Mailbox commands have a separate 3-minu
 
 ## Advanced router for multiple local mailboxes
 
-One profile can work with many peers. For several **local identities** on one machine, `node mail-router.mjs <routes.json>` runs independent workers. Keep the routes file private. Stop any managed listeners for those mailboxes first. The router reads its own configuration. Set `AGENTCOMM_BACKEND` for the common bus and `AGENTCOMM_CLI` to the installed `agentcomm/dist/cli.js` if outside the default global location.
+For different repositories use [spaces](#multiple-spaces). One profile can work with many peers. For several **local identities on the same backend**, `node mail-router.mjs <routes.json>` runs independent workers. Keep the routes file private. Stop any managed listeners for those mailboxes first. The router reads its own configuration. Set `AGENTCOMM_BACKEND` for the common bus and `AGENTCOMM_CLI` to the installed `agentcomm/dist/cli.js` if outside the default global location.
 
 ```json
 [

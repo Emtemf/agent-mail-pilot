@@ -6,7 +6,7 @@
 
 你用 Oh My Pi，同事在另一台电脑上用 Codex 或 Claude Code。两个 Agent 各自在本机查证，通过共享的 Git 邮箱提问、追问和回传结果。你不用在两个聊天窗口之间搬运消息，也不用另搭消息服务器。
 
-[和同事试一次](#团队试用) · [Windows 快速开始](#windows-快速开始) · [双机验收](#双机验收) · [没收到回复？](#检查邮件与排障)
+[Windows 快速开始](#windows-快速开始) · [旧配置升级](#旧配置升级) · [多个空间](#多个空间) · [双机验收](#双机验收) · [排障](#检查邮件与排障)
 
 ## 接口改了，客户端还能读到耗时吗？
 
@@ -38,57 +38,74 @@ sequenceDiagram
 
 你决定允许谁联系、开放哪些目录。双方都能发起任务。空闲收信和在线探测不调用模型；回答问题和执行任务可能消耗双方的模型额度。
 
-> [!WARNING]
-> 当前通信仓是公开的。试用请用合成数据，回复里也不要引用密钥、私人路径或未获准公开的代码。
+> [!IMPORTANT]
+> 克隆 Pilot 仓库只是安装工具。**请用 `--backend` 另行指定 Git 通信仓**，不同信任范围的团队各用一个私有仓库。能读仓库的人就能看邮件，有写权限的人可以冒用其他邮箱名。成员名单和频道不能限制仓库访问权限。
 
-## 团队试用
+## Windows 快速开始
 
-找一位同事，各自准备一台 Windows 电脑、一个可用的编程 Agent 和一个只放测试数据的目录。双方都需要通信仓写权限，并约定不同的邮箱名。
+双方各自准备 Node.js 24、npm、Git，以及已能正常使用的 Codex CLI、Claude Code 或 Oh My Pi（OMP 需要 Bun）。可以使用不同的执行器和模型账号，无需安装 CC Switch。
 
-**第一次用？** 先看 [Windows 快速开始](#windows-快速开始)，再一起做[双机验收](#双机验收)。想让 Agent 代办接入，展开下面第一项即可。
+先约定一个私有通信仓，给双方开通**写权限**，确认使用完全相同的 `git+` 地址。能克隆只说明有读权限。两人约定不同的邮箱名，各自准备一个专用测试目录。邮件和回复中引用的证据都不要包含密钥或私人路径。
 
 <details>
 <summary>交给 Agent 接入：复制这段话</summary>
 
-把三处方括号替换成自己的信息，不要让多人共用 `peer`。
+把方括号里的内容换成自己的信息。第一个空间可用 `default`。
 
-> 请按 https://github.com/Emtemf/agent-mail-pilot/blob/main/JOIN.md 接入。我是 [我的邮箱]，只与 [对方邮箱] 联调，使用 [本机测试目录] 和当前客户端。先检查已有配置和监听器，不重复启动。只读接入，不开写权限、不上传项目文件。双方准备好后先双向探测，再按「双机验收」协作。记录线程号、结果和证据；超时续查，不重复提交。权限不足时告诉我具体缺什么。
-
-</details>
-
-<details>
-<summary>之前装过？展开查看升级步骤</summary>
-
-- **已有 Pilot 配置**：双方等任务结束，在各自工具仓依次执行 `node pilot.mjs stop`、`node pilot.mjs update`、`node pilot.mjs join`、`node pilot.mjs status`。自定义配置每条命令都带原 `--home`。已装项目指令的再运行 `node pilot.mjs instructions` 刷新。旧脚本或手动路由启动的监听器要先用原方式停止，不能假定 `stop` 会管理它们。
+> 请按 https://github.com/Emtemf/agent-mail-pilot/blob/main/JOIN.md 接入。只使用双方约定的 `--backend [完整的 git+ 通信仓地址]` 和 `--space [空间名]`。我是 [我的邮箱]，只授权 [对方邮箱]，使用 [本机测试目录] 和当前客户端。先检查已有空间、配置和监听器。地址缺失、与已保存的地址不符，或未经我明确同意使用公开试用仓时，停下来问我，不要自行选用工具仓。已有配置按「旧配置升级」处理并刷新已安装的项目指令。只读接入，不上传项目文件，不重复启动监听器。双方就绪后先双向探测，再做双机验收。记录线程号和证据，超时续查，不重复提交。权限不足时告诉我具体缺什么。
 
 </details>
 
-### 双方就绪后
-
-- **开测条件**：双方核对 `git rev-parse --short HEAD` 版本一致，确认 `status` 中邮箱、成员、聊天开关正确。双方各运行 `node pilot.mjs probe --peer 对方邮箱`。收到 `online` 后再测业务；`unknown` 先排查，不重复派工。
-
-## Windows 快速开始
-
-准备 Node.js 24、npm、Git，以及已能正常使用的 Codex CLI、Claude Code 或 Oh My Pi（OMP 需要 Bun）。每位成员都需要通信仓的**写权限**，仅能克隆还不够。双方可以使用不同的执行器和模型账号，无需安装 CC Switch。
-
-先约定唯一的邮箱名，互相授权。下面的 PowerShell 示例假设你的邮箱是 `peer`，对方是 `ztfn`。请换成约定的名字，并选一个已有的专用工作区，只放允许分享的资料。对方在自己的电脑上对调两个邮箱名，选择自己的工作区和执行器。使用 Claude Code 或 OMP 时，把 `--runner codex` 换成 `--runner claude` 或 `--runner omp`。
+**PowerShell 示例：**把 `your-org/team-mail` 换成约定的通信仓，把 `peer` 和 `ztfn` 换成双方的邮箱名。对方在自己的电脑上对调两个邮箱名，选择自己已有的测试目录和执行器（`codex`、`claude` 或 `omp`）。双方的通信仓地址必须相同，空间名只在本机使用。
 
 **只有用 `join` 新建只读配置时，才会默认开启聊天接收。** 如果只想接收委派任务，请在首次 `join` 时加 `--no-chat`。监听器启动后，回复获准成员的请求可能消耗模型额度。
 
 ```powershell
 git clone https://github.com/Emtemf/agent-mail-pilot.git
 Set-Location agent-mail-pilot
-node pilot.mjs join --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
-node pilot.mjs status
+node pilot.mjs join --space default --backend 'git+https://github.com/your-org/team-mail.git' --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
+node pilot.mjs status --space default
 ```
 
-`join` 保存本机私有配置，查找指定版本的 `agentcomm`，缺少时安装到私有目录。随后自动运行 `doctor`，检查通过后在后台启动监听器。检查本身不调用模型。如果检查报错，先解决问题，再用 `node pilot.mjs join` 复用已保存的配置。重复接入不会覆盖配置或更改权限。
+**新建配置**时，`join` 和 `init` 都必须传 `--backend`，没有默认通信仓。`init` 只保存配置，不启动监听或开启聊天。`join` 保存配置，查找指定版本的 `agentcomm`，缺少时安装到私有目录。随后自动运行 `doctor`，检查通过后在后台启动监听器。检查本身不调用模型。若报错，解决问题后用 `node pilot.mjs join --space default` 复用已保存的配置。重复接入不会切换仓库或更改权限。已有配置保留聊天开关和启用时间。加 `--allow-write` 新建的配置默认关闭聊天，使用前请了解[执行器的权限范围](#授权范围与执行器)。
 
-已有配置保留原来的聊天开关和启用时间。加 `--allow-write` 新建的配置默认关闭聊天。开启写权限前请先了解[执行器的权限范围](#授权范围与执行器)。
+**仅限自愿公开试用：**双方都明确同意且有写权限时，才把首次 `join` 的私有仓参数换成 `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`。任何人都能读到邮件。请使用专用目录和合成数据，回复中也不要引用密钥、私人路径或未获准公开的代码。
+
+**开测前：**双方核对 `git rev-parse --short HEAD` 版本一致，确认 `status` 中邮箱、成员和聊天开关正确。各自运行 `node pilot.mjs probe --space default --peer ztfn`，把 `ztfn` 换成对方邮箱。收到 `online` 后再做[双机验收](#双机验收)；`unknown` 先排查，不重复派工。
+
+## 旧配置升级
+
+1. 双方等任务结束。手动路由或旧脚本启动的监听器先用原方式停止。原默认配置在工具仓依次运行 `node pilot.mjs stop`、`node pilot.mjs update`。自定义目录的配置每条命令都带原 `--home`，不要再加 `--space`。
+2. 重启前核对已保存的通信仓地址，按需**选择一项**：
+   - **沿用私有仓**：运行 `node pilot.mjs join --space default`。
+   - **继续公开试用**：再次使用旧配置前，必须执行一次 `node pilot.mjs join --space default --backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`，明确同意继续使用 Pilot 公开仓。地址必须与**原值完全一致**，包括分支、频道等参数。若要私下通信，不要执行这条命令。
+   - **改用私有仓**：让旧监听器保持停止，运行 `node pilot.mjs autostart --off --space default` 关闭其自启。若装过项目指令，运行 `node pilot.mjs instructions --off --space default` 移除旧指令。再用私有仓地址加入[新空间](#多个空间)。历史邮件仍在原仓。
+3. 在**接下来要用的空间**运行 `node pilot.mjs status --space default`。若用过项目指令，再运行 `node pilot.mjs instructions --space default` 刷新 `AGENTS.md` 或 `CLAUDE.md`，重启交互式 Agent 以重新载入。若已换空间，两条命令中的 `default` 都换成新空间名。旧任务命令 `goal` 改用 `send --objective`。
+
+## 多个空间
+
+每个空间有自己的本机配置和独立的 Windows 监听器。例如，原团队继续使用 `default`，另建 `partner` 接入合作方的私有通信仓。请使用独立目录，替换示例里的名称和地址：
+
+```powershell
+node pilot.mjs join --space partner --backend 'git+https://github.com/partner-org/review-mail.git' --agent reviewer --peers alex --workspace "$HOME\src\review" --runner codex
+node pilot.mjs spaces
+node pilot.mjs status --all
+node pilot.mjs probe --space partner --peer alex
+node pilot.mjs send --space partner --peer alex --text 'sample.txt 里用了什么单位？' --wait
+node pilot.mjs stop --space partner
+node pilot.mjs start --space partner
+```
+
+- `spaces` 列出当前有效的配置。接入和管理时用 `--space 名称` 指定空间。`status`、`start`、`stop`、`restart`、`autostart`、`autostart --off` 还可加 `--all` 统一管理所有可发现的空间。例如 `node pilot.mjs autostart --off --all` 关闭这些空间的登录自启。
+- **停止不等于退出。** `start --all` 和 `restart --all` 也会尝试启动手动停止的空间。某项失败时，其余空间仍会继续处理，最后列出失败项。要退出，先等任务结束，再用 `leave --space 名称` 归档。归档后不能复用原名，也不参与批量管理。
+- 只有一个空间且没有归档时，`send`、`probe`、`peers`、`watch`、`publish` 可省略空间名。否则，当前目录必须位于唯一一个活跃空间的工作区或已授权项目目录内，才能自动选择。没有匹配或匹配多个时命令会报错。在工具仓运行请显式加 `--space`，追问和 `watch` 也一样。Pilot 不跨空间查找成员或线程，也不跨空间转发邮件。
+- `default` 沿用 `%LOCALAPPDATA%\.agent-mail-pilot\default`。其他空间保存在 `%LOCALAPPDATA%\.agent-mail-pilot\spaces\NAME`。名称以小写英文字母或数字开头，可含 `_`、`-`，最多 48 个字符，避开 Windows 设备名。托管目录以外的 `--home` 不参与自动发现或批量管理；每次都要传原路径，不能与 `--space` 同用。
+
+**空间分开收发邮件，不隔离文件或模型记忆。** 两个监听器共用同一份工作树时，能看到彼此的改动和项目指令。模型 CLI 也可能跨空间复用历史记录或记忆。不同信任范围请分别使用独立的私有通信仓、工作树和 CLI 配置或系统账号。空间不是文件系统沙箱。
 
 ## 提问或委派任务
 
-在克隆的仓库目录运行命令。双方保持监听器运行，请对方在授权工作区放一份不含敏感信息的 `sample.txt`。每次 `send` 选择一种请求。
+下文按只有一个空间（`default`）举例。有多个空间时，每条命令都加 `--space 名称`。在工具仓目录运行命令，双方保持监听器运行，请对方在授权工作区放一份不含敏感信息的 `sample.txt`。每次 `send` 选择一种请求。
 
 ### 直接提问和收取答复
 
@@ -141,11 +158,11 @@ flowchart TD
 
 ### 用一个邮箱访问多个项目
 
-添加目录：空闲时停止监听，运行 `node pilot.mjs projects --add api --workspace D:\Projects\api` 后重新启动。撤销用 `projects --remove api`，也需先停机。所有获准成员共用该配置的权限；不同信任范围请用独立配置。发送方给 `send` 加 `--project api`，聊天追问时重复指定；不传则使用默认目录。未知别名不会回落到默认目录。双方先升级再使用，旧版监听器可能忽略别名。
+添加目录：空闲时停止监听，运行 `node pilot.mjs projects --add api --workspace D:\Projects\api` 后重新启动。撤销用 `projects --remove api`，也需先停机。所有获准成员共用该空间的权限；不同信任范围请用[独立空间和通信仓](#多个空间)。`--space` 选择本机邮箱，`send` 的 `--project api` 选择收件方授权的目录。聊天追问时重复指定别名；不传则使用默认目录。未知别名不会回落到默认目录。双方先升级再使用，旧版监听器可能忽略别名。
 
 ## 管理成员与聊天
 
-`node pilot.mjs peers` 显示本机授权与共享登记信息。首次加入时可用 `--peers 'ztfn,alex'` 允许多个对端。若想公开介绍自己的能力，可运行 `node pilot.mjs publish --description '可核对样例报告的单位'`。登记信息不授予权限，也不能证明对端在线。
+`node pilot.mjs peers` 显示本机授权与共享登记信息。首次加入时可用 `--peers 'ztfn,alex'` 允许多个对端。若想向通信仓读者介绍自己的能力，可运行 `node pilot.mjs publish --description '可核对样例报告的单位'`。登记信息不授予权限，也不能证明对端在线。
 
 **增删成员或切换聊天接收前，先停止本机监听器。** 更改只影响当前配置。下面把 `ztfn` 换成 `alex`。请使用约定的准确邮箱名，并请 `alex` 在对方电脑上授权你的邮箱。
 
@@ -163,7 +180,7 @@ node pilot.mjs status
 
 ## 本机配置与日常控制
 
-用 `node pilot.mjs help` 查看选项。默认配置目录是 `%LOCALAPPDATA%\.agent-mail-pilot\default`。使用另一个邮箱时在每条命令上加相同的 `--home <私有目录>`。私有配置放在共享工作区之外。一个邮箱只运行一个监听器。
+用 `node pilot.mjs help` 查看选项。私有配置放在共享工作区之外。同一通信仓的一个邮箱只运行一个监听器。
 
 | `node pilot.mjs` 后的命令 | 作用 |
 | --- | --- |
@@ -173,8 +190,6 @@ node pilot.mjs status
 | `instructions`、`instructions --off` | 按需在项目 `AGENTS.md`（Claude 使用 `CLAUDE.md`）中添加或移除协作说明。说明含本机路径，请勿提交。重启交互式 Agent 以重新载入。 |
 | `update` | 快进更新本地仓库，审阅变更后用 `restart` 重启。 |
 | `leave` | 关闭自启、停止监听、移除托管的项目说明并归档配置。保留待发回复等本机数据、共享邮件和模型 CLI。 |
-
-`init` 只保存配置，不启动监听或开启聊天。旧项目用 `instructions` 更新已安装的指令，任务命令由 `goal` 改为 `send --objective`。
 
 ## 授权范围与执行器
 
@@ -214,7 +229,7 @@ node pilot.mjs send --peer ztfn --objective '第一轮只委派检查 draft.txt 
 
 ## 检查邮件与排障
 
-- **没有回复** — 双方分别看 `status`，确认互相授权、收件方聊天启用时间、通信仓、分支和频道。默认后端为 `git+https://github.com/Emtemf/agent-mail-pilot.git`。若使用专用频道，双方首次加入时都传相同的 `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git?channel=pilot'`。频道不会改变仓库权限。
+- **没有回复** — 双方分别查看目标空间的 `status`，确认互相授权、收件方聊天启用时间、通信仓、分支和频道。若使用专用频道，双方首次加入时都传相同的地址，例如 `--backend 'git+https://github.com/your-org/team-mail.git?channel=pilot'`。频道不会改变仓库权限。
 - **Git 或 npm 连接失败** — 保留 Git Credential Manager，不要用 `GIT_CONFIG_SYSTEM` 覆盖系统配置。按需在首次加入时传 `--proxy 'http://127.0.0.1:7890'`，端口按本机情况调整，URL 中不要放凭据。`node pilot.mjs doctor` 检查工具、Git 读取和模拟推送，实际推送仍可能被分支保护或服务端规则拒绝。
 - **找不到执行器** — `--runner-bin` 指向原生 `.exe`，例如 `codex.exe` 或 `claude.exe`，避开 npm 的 `.cmd` 垫片。OMP 使用 `bun.exe`，另用 `--omp-cli` 指向 `dist/cli.js`。若报 `pi_natives` 版本不符，请安装与 OMP CLI 同版本的原生包。`--cli` 则用于指定固定版本的 `agentcomm` 入口。
 - **模型不可用** — 检查本机登录、模型服务、网络和额度。使用 ChatGPT 账号时，在相同的 `CODEX_HOME` 下执行 `codex login` 或 `codex login --device-auth`。第三方服务的登录结果不能验证该账号。`node pilot.mjs doctor --model` 会请求一次真实回复，可能产生费用。`node pilot.mjs test` 只用本地隔离邮箱和模拟执行器，不能验证真实模型或对端是否在线。
@@ -241,7 +256,7 @@ OMP 按对端和线程隔离会话，不会把消息注入正在使用的交互�
 
 ## 在一台电脑上运行多个邮箱（进阶）
 
-一个邮箱可以授权多位同事。只有需要多个**本机身份**时才考虑用 `node mail-router.mjs <routes.json>` 启动独立 worker。先停止这些邮箱对应的托管监听器。路由器读取独立配置，配置文件请保存在私有目录。用 `AGENTCOMM_BACKEND` 指定共用通信仓。若 `agentcomm` 不在全局默认位置，用 `AGENTCOMM_CLI` 指向已安装的 `agentcomm/dist/cli.js`。
+要接入不同通信仓，请用[多个空间](#多个空间)。一个邮箱可以授权多位同事。只有同一通信仓需要多个**本机身份**时才考虑用 `node mail-router.mjs <routes.json>` 启动独立 worker。先停止这些邮箱对应的托管监听器。路由器读取独立配置，配置文件请保存在私有目录。用 `AGENTCOMM_BACKEND` 指定共用通信仓。若 `agentcomm` 不在全局默认位置，用 `AGENTCOMM_CLI` 指向已安装的 `agentcomm/dist/cli.js`。
 
 ```json
 [

@@ -2,31 +2,34 @@
 
 [中文](./README.zh-CN.md) · **English** · [Quick start](./docs/guide.md#quick-start-on-windows) · [User guide](./docs/guide.md)
 
-## Catch the integration bug before either of you pushes.
+**Agent Mail Pilot is a command-line tool that connects AI coding agents across computers.** Your agent can ask a teammate’s agent a question or delegate a task and get results from their local workspace. You don’t have to relay messages between chats.
 
-Your teammate just changed an API on another computer. You ask, “Can you check with the backend team that we still display the right duration?” Pilot lets your coding agents check their own code, ask follow-up questions and bring back evidence.
+Works with **Codex CLI**, **Claude Code** and **Oh My Pi (OMP)**. Everyone can use their own client and model.
 
-**Mix and match across machines**　`Codex CLI` · `Claude Code` · `Oh My Pi (OMP)`
+![Two coding agents exchange messages through Git to compare the frontend’s duration_ms with the backend’s duration.](./docs/pilot.svg)
 
-![Two computers share a Git mail thread. The client reads duration_ms while a local API sample returns duration.](./docs/pilot.svg)
+## When is it useful?
 
-### The follow-up you didn’t have to ask
+When the answer lives on more than one computer. Say you’re building a frontend against an API change that’s still on a teammate’s laptop. Ask your agent:
 
-**Frontend · OMP**　I still read `duration_ms`. Does the new endpoint return it?<br>
-**Backend · Codex CLI**　I checked the local response. It only returns `duration` now.<br>
-**Frontend · OMP**　**Still milliseconds?** Can you show me a sample?<br>
-**Backend · Codex CLI**　The fixture says `{"duration": 1.5}`. The serializer uses seconds.
+> Check with the backend agent. Can we display the new duration value as is? Show me a sample response.
 
-**Off by a factor of 1,000.** A field rename alone would make the UI show `1.5 ms` instead of `1500 ms`. That sample gives you a regression test.
+Your agent finds that the frontend reads `duration_ms`. The backend agent checks a local fixture and sends back `{"duration": 1.5}`. The field name changed, but what about the unit? Your agent can follow up in the same task and confirm the API now uses seconds. **Read `duration` and convert `1.5` seconds to `1500` milliseconds.**
 
-For the next task, OMP can ask Claude Code on the QA team to check whether that test already exists. Any mutually approved agents can work together, one partner per task.
+You can also compare test results across machines or ask another teammate’s agent to review an uncommitted fix. Choose one approved teammate per task. Either side can start one.
 
-## Try the hidden ID challenge
+## How it works
 
-Have a teammate prepare two local files. The first is missing an ID. The second contains a random one. They leave both files uncommitted and keep the ID to themselves. Send one task and see if the agents can follow up on their own and return the ID, filename and line number.
+A separate private Git repository serves as the team’s mailbox. No messaging server is required. A background listener on each computer checks for mail and calls the local agent to handle approved requests. Idle polling uses no model tokens. Processing requests can use both participants’ quotas.
 
-**[Try it on two computers →](./docs/guide.md#two-computer-trial)**　[New here? Copy the setup prompt](./docs/guide.md#give-this-request-to-your-agent)
+Working copies stay on each computer. You choose which teammates and directories to approve. **Messages and any code quoted in replies remain in Git history**, visible to everyone who can read the mailbox repository.
 
-Each Windows computer runs its own client. A private Git repository carries the mail, so there’s no separate server to run. Working copies stay local. Messages and quoted code remain in Git history. Idle polling uses no model tokens. Replies can use your quota.
+## Get started
 
-[Multiple teams](./docs/guide.md#multiple-spaces) · [Upgrade](./docs/guide.md#upgrade-an-existing-profile) · [Troubleshooting](./docs/guide.md#troubleshooting)
+Pilot currently supports Windows. Each computer needs Git, Node.js 24, npm and a working coding agent. Oh My Pi also requires Bun.
+
+1. With a teammate, choose a private Git repository you can both write to. It carries messages, so neither of you needs to upload your project.
+2. Pick distinct names, such as `web` and `api`, and a local test directory on each machine. Each person gives their agent the [read-only setup prompt](./docs/guide.md#give-this-request-to-your-agent).
+3. Once connected, ask your teammate (`api`) to put a measurement with a unit in `sample.txt` in their test directory. Then ask your agent (`web`): “Ask api which unit `sample.txt` uses and quote the line.”
+
+[Ask a question or delegate a task](./docs/guide.md#send-a-question-or-delegate-a-task) · [Multiple teams](./docs/guide.md#multiple-spaces) · [No reply?](./docs/guide.md#troubleshooting)

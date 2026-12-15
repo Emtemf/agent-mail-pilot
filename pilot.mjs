@@ -9,7 +9,8 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
   spaces   List managed mailboxes. Use separate private repositories across trust boundaries.
   join --agent NAME --peers NAME,... --workspace DIR [--runner codex|claude|omp] [--no-chat]
        --backend URI [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
-  status | leave
+  status | start | stop | restart | autostart [--off]   (add --all for managed spaces)
+  leave
   probe --peer NAME [--timeout-ms MS --poll-ms MS]
   send --peer NAME (--text MESSAGE [--thread ID] | --objective TASK) [--project ALIAS] [--wait]
   watch --thread ID   (wait options: --timeout-ms 1800000 --poll-ms 15000)
@@ -27,7 +28,7 @@ function parse(argv) {
     if (!raw.startsWith('-')) { args.push(raw); continue; }
     const key = raw.replace(/^--?/, '').replace(/^./, s => s.toLowerCase()).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
     if (key in opts) throw new Error(`Repeated option: ${raw}`);
-    if (['off', 'allowWrite', 'model', 'wait', 'help', 'noChat'].includes(key)) opts[key] = true;
+    if (['off', 'allowWrite', 'model', 'wait', 'help', 'noChat', 'all'].includes(key)) opts[key] = true;
     else {
       if (!argv[i+1] || argv[i+1].startsWith('-')) throw new Error(`Missing value for ${raw}`);
       opts[key] = argv[++i];
@@ -163,13 +164,30 @@ async function main() {
     peers: ['add','remove'], chat: ['off'],
     projects: ['add','remove','workspace'], probe: ['peer','timeoutMs','pollMs'],
     send: ['peer','text','objective','project','thread','wait','timeoutMs','pollMs'],
-    doctor: ['model'], autostart: ['off'], instructions: ['off'], publish: ['description'],
+    doctor: ['model'], autostart: ['off','all'], instructions: ['off'], publish: ['description'],
+    start: ['all'], stop: ['all'], restart: ['all'], status: ['all'],
     watch: ['thread','timeoutMs','pollMs'],
   };
   allowed.join = [...allowed.init, 'noChat'];
   if (args.length) throw new Error(`Unexpected argument: ${args[0]}`);
   for (const key of Object.keys(opts)) {
     if (!['space','home'].includes(key) && !(allowed[action] || []).includes(key)) throw new Error(`Unknown option for ${action}: ${key}`);
+  }
+  if (opts.all) {
+    if (opts.space || opts.home) throw new Error('Do not combine --all with --space or --home.');
+    const profiles = discover();
+    if (!profiles.length) throw new Error('No managed spaces. Run join first.');
+    const failed = [];
+    for (const profile of profiles) {
+      console.log(`[${profile.name}] ${action}`);
+      try { await dispatch(action, opts, args, profile); }
+      catch (error) {
+        console.error(`[${profile.name}] ${error.message}`);
+        failed.push(profile.name);
+      }
+    }
+    if (failed.length) throw new Error(`${action} failed for: ${failed.join(', ')}`);
+    return;
   }
   if (action === 'update') {
     execFileSync('git',['pull','--ff-only'],{cwd:root,env:environment(),stdio:'inherit',timeout:90000});
@@ -188,9 +206,13 @@ async function main() {
 
 async function dispatch(action, opts, args, {home, name}) {
   const file = join(home, 'config.json');
+  // Stopping a job or removing a shortcut needs only its home, not a working profile.
+  if (action === 'stop' || (action === 'autostart' && opts.off)) {
+    return (await import('./pilot-service.mjs')).service({root, home, opts, action});
+  }
   const config = load({home});
   const env = environment(home, config);
-  if (config && !['status','stop','leave','test'].includes(action) && !opts.off) {
+  if (config && !['status','leave','test'].includes(action) && !opts.off) {
     if (config.confirmedBackend && config.confirmedBackend !== config.backend) {
       throw new Error('Backend changed. Use a new profile instead of redirecting existing history.');
     }
@@ -237,7 +259,7 @@ async function dispatch(action, opts, args, {home, name}) {
   if (action === 'status') console.log(`Space: ${name ?? 'custom'}; Mailbox: ${config.agent}; peers: ${config.peers.join(',') || 'none (paused)'}; chat: ${config.chatSince || 'off'}; backend: ${config.backend}`);
   const {service} = await import('./pilot-service.mjs');
   if (['start','restart'].includes(action)) return launch(ctx, service);
-  if (['stop','status','autostart'].includes(action)) return service(ctx);
+  if (['status','autostart'].includes(action)) return service(ctx);
   if (action === 'leave') {
     await service({...ctx,action:'autostart',opts:{off:true}});
     await service({...ctx,action:'stop'});

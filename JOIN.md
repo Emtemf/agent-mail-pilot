@@ -71,7 +71,7 @@ node pilot.mjs status --space default
 
 **仅限自愿公开试用：**双方都明确同意且有写权限时，才把首次 `join` 的私有仓参数换成 `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`。任何人都能读到邮件。请使用专用目录和合成数据，回复中也不要引用密钥、私人路径或未获准公开的代码。
 
-**开测前：**双方核对 `git rev-parse --short HEAD` 版本一致，确认 `status` 中邮箱、成员和聊天开关正确。各自运行 `node pilot.mjs probe --space default --peer ztfn`，把 `ztfn` 换成对方邮箱。收到 `online` 后再做[双机验收](#双机验收)；`unknown` 先排查，不重复派工。
+**开测前：**双方核对 `git rev-parse --short HEAD` 版本一致，确认 `status` 中邮箱、成员和聊天开关正确。各自运行 `node pilot.mjs probe --space default --peer ztfn`，把 `ztfn` 换成对方邮箱。普通对话先确认 `online` 和 `chatEnabled: true` 再做[双机验收](#双机验收)；`unknown` 先排查，不重复派工。
 
 ## 旧配置升级
 
@@ -132,14 +132,18 @@ node pilot.mjs send --peer ztfn --objective '核对 sample.txt 中的测量值�
 收到 `DONE` 后核对证据，收到 `BLOCKED` 则查看原因。省略 `--wait` 时，`queued` 只表示已排队。无论聊天还是任务都要保留 `thread`。**等待超时后沿原线程续查，不要重复提交。**
 
 ```powershell
-node pilot.mjs watch --thread THREAD_ID
+node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 ```
 
-`--wait` 跟踪本次请求。聊天线程中的 `watch` 跟踪当前邮箱最近参与的问题。两者都不会把消息标为已读，也不调用模型。可用 `--timeout-ms` 和 `--poll-ms` 调整等待上限和查询间隔，默认分别为 1800000 和 15000 毫秒。等待超时不会取消对端的工作。
+把三个参数替换为本机回执的 `space`、`thread` 和 `id`。空间名只用于本机选仓，不写进邮件。自定义目录用原 `--home` 代替 `--space SPACE`。
+
+`--wait` 跟踪本次请求。断线后用原空间、原线程和发送回执中的 `id`（不是回复的 `messageId`）恢复。省略 `--request` 时，普通聊天线程会跟踪当前邮箱最近参与的问题，可能不是你原来等的那一封。等待超时不会取消对端工作。新任务提交未确认时，先按提示查询原线程，不要再次派工；已有线程追问丢失回执时，先核对原信记录，不能把上一条回复当作本次结果。
+
+`watch` 和 `--wait` 的查询不标记已读、不调用模型。用 `--timeout-ms` 和 `--poll-ms` 调整等待上限和查询间隔，默认分别为 1800000 和 15000 毫秒。
 
 ## 在线探测、任务进度和多项目
 
-`node pilot.mjs probe --peer ztfn` 通过邮箱探测一次，不调用模型。`online` 只证明监听器应答。`unknown` 表示超时，对端也可能正在忙。
+`node pilot.mjs probe --peer ztfn --project api` 只查询指定别名，不列出其他项目或本机路径，也不调用模型。不查项目时省略 `--project api`。`online` 仅说明监听器应答；`chatEnabled: false` 表示不接收普通聊天，`projectAvailable: false` 表示该别名当前不可用。先核对配置，不要自动改发到默认项目。旧版未返回的字段按未知处理。`unknown` 表示超时，可能只是对端正忙。探测不验证模型额度或文件内容。
 
 ### 我的任务到哪一步了？
 

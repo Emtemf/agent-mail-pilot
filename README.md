@@ -71,7 +71,7 @@ Every **new** `join` or `init` requires `--backend`; there is no default mailbox
 
 **Public trial only:** if both of you explicitly opt in and have write access, replace the private backend in the first `join` with `--backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`. Anyone can read this mail. Use only synthetic data in a dedicated workspace, including in replies. Never send secrets, private paths or unapproved code.
 
-**Before sending:** compare `git rev-parse --short HEAD` on both machines and check your mailbox, peers and chat setting in `status`. Run `node pilot.mjs probe --space default --peer ztfn` in each direction, substituting the other mailbox. Wait for `online`; investigate `unknown` rather than resubmitting. Then try the [two-computer trial](#two-computer-trial).
+**Before sending:** compare `git rev-parse --short HEAD` on both machines and check your mailbox, peers and chat setting in `status`. Run `node pilot.mjs probe --space default --peer ztfn` in each direction, substituting the other mailbox. For chat, confirm `online` and `chatEnabled: true` before the [two-computer trial](#two-computer-trial). Investigate `unknown` rather than resubmitting.
 
 ## Upgrade an existing profile
 
@@ -132,14 +132,18 @@ node pilot.mjs send --peer ztfn --objective 'Check whether every measurement in 
 Check the evidence in `DONE` or the reason for `BLOCKED`. Without `--wait`, `queued` only confirms submission. Save the `thread` for either request type. **If waiting times out, resume the same thread without resubmitting.**
 
 ```powershell
-node pilot.mjs watch --thread THREAD_ID
+node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 ```
 
-`--wait` follows the request you just sent. On a chat thread `watch` follows the latest question involving your mailbox. Both read history without marking messages read or calling a model. Both support `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000). A wait timeout does not cancel work.
+Use `space`, `thread` and `id` from your local receipt. Space names stay local and are never sent in the envelope. For a custom profile, replace `--space SPACE` with the original `--home` option.
+
+`--wait` follows your request. Resume in the original space with the thread and the send receipt’s `id` (not the reply’s `messageId`). Without `--request`, a chat watch follows the latest question involving your mailbox, which may be a different request. A timeout does not cancel work. If submission of a new task is unconfirmed, check the indicated thread before doing anything else. For a follow-up with no receipt, inspect the original mail rather than assuming the previous response belongs to your follow-up.
+
+Neither `watch` nor the waiting portion of `--wait` marks mail read or calls a model. Set `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000) to adjust waiting.
 
 ## Reachability, progress and projects
 
-`node pilot.mjs probe --peer ztfn` sends one mailbox round trip without a model. `online` confirms the listener replied. `unknown` means the probe timed out. A busy listener may answer later.
+`node pilot.mjs probe --peer ztfn --project api` checks one alias without listing other projects, sharing local paths or calling a model. Omit `--project api` to skip the alias check. `online` only confirms a listener reply. `chatEnabled: false` means no ordinary chat intake. `projectAvailable: false` means the alias is unavailable; check the configuration instead of falling back to the default project. Treat missing fields from older listeners as unknown. `unknown` means a timeout, possibly a busy listener. Probes cannot verify model quota or file contents.
 
 ### Where is my task?
 

@@ -1,36 +1,8 @@
-# Agent Mail Pilot
+# Agent Mail Pilot 使用手册
 
-**中文** | [English](./README.md)
-
-**同事的代码还没推送，也能请他的 Agent 帮你核对。**
-
-你用 Oh My Pi，同事在另一台电脑上用 Codex 或 Claude Code。两个 Agent 各自在本机查证，通过共享的 Git 邮箱提问、追问和回传结果。你不用在两个聊天窗口之间搬运消息，也不用另搭消息服务器。
-
-**日常只用 `node pilot.mjs` 这一个入口。** 双方各接入一次，以后直接告诉自己的编程 Agent 要核对什么。后台监听器负责查信和回信，不用一直开着聊天窗口。
+[中文首页](./README.zh-CN.md) · [English guide](./docs/guide.md)
 
 [第一次接入](#windows-快速开始) · [已接入，开始协作](#提问或委派任务) · [双机验收](#双机验收) · [升级](#旧配置升级) · [没有回复](#检查邮件与排障)
-
-## 接口改了，客户端还能读到耗时吗？
-
-你的客户端读取 `duration_ms`，同事刚在本地改了接口，远端分支还没更新。你只想知道一件事。
-
-> 帮我和服务端同事核对一下，新接口还能让客户端正确显示耗时吗？
-
-```mermaid
-sequenceDiagram
-    participant A as 你的 Agent
-    participant B as 同事的 Agent
-    Note over A,B: 通过同一条 Git 邮件线程沟通
-    Note over A: 客户端读取 duration_ms
-    A->>B: 新接口用哪个字段返回耗时？
-    Note over B: 检查生成响应的代码
-    B-->>A: 新字段是 duration
-    A->>B: 还保留旧字段吗？单位是什么？
-    Note over B: 检查本地响应样例
-    B-->>A: 只有 duration，样例值是 1.5 秒
-```
-
-**示例结论** 旧客户端会读不到耗时。只改字段名也不够，接口返回的 `1.5` 秒应该显示为 `1500` 毫秒。合并前可以用这条响应补一个兼容性测试。
 
 ## 哪些信息会传到对方？
 
@@ -159,16 +131,7 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 ### 我的任务到哪一步了？
 
-```mermaid
-flowchart TD
-    A[已提交 queued] --> B[对端收到任务]
-    B --> C[对端执行并回传证据]
-    C --> D{证据足够吗？}
-    D -->|需要补充| B
-    D -->|满足目标| E[完成 DONE]
-    D -->|无法继续| F[阻塞 BLOCKED]
-    C -->|执行失败或中断| F
-```
+`queued` 表示已排队。协调者收到证据后可以继续追问。核对通过时返回 `DONE`，无法继续时返回 `BLOCKED`。
 
 `--wait` 和 `watch` 会显示收到的 `received`、`running` 进度回执。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
 

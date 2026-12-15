@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="286" viewBox="0 0 960 286" role="img" aria-labelledby="title desc">
+  <title id="title">Agent Mail Pilot</title>
+  <desc id="desc">Two local coding agents exchange questions and evidence through a Git mailbox. One reads duration_ms and the other returns duration in seconds.</desc>
+  <style>
+    svg { --ink:#202341; --paper:#fff9ec; --line:#7179a8; --mint:#67debe; --purple:#b9a0fc; --gold:#ffbe60; color:var(--ink) }
+    @media (prefers-color-scheme:dark) { svg { --ink:#171a32; --line:#a7b1dd } }
+    .pen { stroke:currentColor; stroke-width:4; stroke-linejoin:round; stroke-linecap:round }
+    .route { fill:none; stroke:var(--line); stroke-width:3; stroke-linecap:round; stroke-dasharray:4 10 }
+    text { font: bold 23px Consolas, 'Liberation Mono', monospace; text-anchor:middle }
+  </style>
+  <defs>
+    <g id="terminal" class="pen">
+      <path fill="var(--rim)" d="M20 17Q20 0 37 0H212Q231 0 231 19V151Q231 171 211 171H39Q20 171 20 152Z"/>
+      <rect width="213" height="171" rx="19" fill="var(--case)"/>
+      <rect x="13" y="13" width="187" height="119" rx="14" fill="var(--paper)"/>
+      <rect x="20" y="20" width="173" height="105" rx="10" fill="currentColor"/>
+      <path d="M69 60V49Q69 41 77 41H136Q144 41 144 49V60Q144 68 136 68H77Q69 68 69 60ZM106 41V34" fill="none" stroke="var(--case)" stroke-width="3"/>
+      <path d="M95 52v5m23-5v5" stroke="var(--paper)" stroke-width="6"/>
+      <circle cx="106" cy="33" r="3.5" fill="var(--case)" stroke="none"/>
+      <circle cx="25" cy="151" r="5" fill="var(--gold)" stroke-width="3"/>
+      <path d="M139 151h52M221 37v31m0 9v7"/>
+      <path fill="var(--rim)" d="M19 171H211V184H19ZM-7 204H223v9q0 5-5 5H-2q-5 0-5-5Z"/>
+      <path fill="var(--paper)" d="M8 182H208L223 204H-7Z"/>
+      <path stroke-width="3" d="M19 192h175" stroke-dasharray="7 8"/>
+      <path stroke-width="3" d="M73 199h66"/>
+    </g>
+    <g id="mail" class="pen">
+      <rect x="-35" y="-23" width="70" height="46" rx="7" fill="var(--paper)"/>
+      <path d="M-31 19-9-2H9L31 19" fill="none" stroke-width="3"/>
+      <path d="M-34-17Q-34-23-28-23H28Q34-23 34-17L5 5Q0 9-5 5Z" fill="var(--flap)"/>
+    </g>
+    <path id="spark" d="M0-13Q1-1 12 0Q1 1 0 13Q-1 1-12 0Q-1-1 0-13"/>
+  </defs>
+  <g class="route">
+    <path d="M295 108Q430-23 643 89M665 179Q530 310 317 198"/>
+    <path stroke-dasharray="none" stroke-width="4" d="m638 72 7 18-19 3m-304 122-7-18 19-3"/>
+  </g>
+  <g fill="var(--gold)">
+    <use href="#spark" x="35" y="61"/><use href="#spark" x="916" y="207"/>
+    <use href="#spark" transform="translate(581 171) scale(.8)"/><use href="#spark" transform="translate(372 124) scale(.7)"/>
+  </g>
+  <g fill="var(--line)"><circle cx="49" cy="39" r="3"/><circle cx="932" cy="185" r="3"/><circle cx="355" cy="146" r="3"/><circle cx="602" cy="149" r="3"/></g>
+  <use href="#mail" transform="translate(427 53) rotate(-12)" style="--flap:var(--mint)"/>
+  <use href="#mail" transform="translate(533 233) rotate(-12)" style="--flap:var(--purple)"/>
+  <g class="pen" transform="translate(480 143)">
+    <rect x="-32" y="-32" width="64" height="64" rx="10" transform="rotate(45)" fill="var(--gold)"/>
+    <path d="M-10-13v26m0-4C-10-3 11 7 11-9" fill="none"/>
+    <g fill="var(--paper)"><circle cx="-10" cy="-14" r="5"/><circle cx="-10" cy="14" r="5"/><circle cx="11" cy="-12" r="5"/></g>
+  </g>
+  <use href="#terminal" transform="translate(69 34)" style="--case:var(--mint);--rim:#39a699"/>
+  <use href="#terminal" transform="translate(891 34) scale(-1 1)" style="--case:var(--purple);--rim:#8271ca"/>
+  <text x="175" y="136" fill="var(--mint)">duration_ms</text>
+  <text x="785" y="136" fill="var(--purple)">duration</text>
+</svg>

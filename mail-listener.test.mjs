@@ -233,6 +233,14 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     };
     const pong = await request('probe-check', {type:'PING',text:'probe'}, 'PONG');
     assert.equal(pong.text, 'online');
+    assert.equal(pong.chatEnabled, true);
+    assert.ok(!('projectAvailable' in pong));
+    for (const project of ['extra', 'missing']) {
+      const status = await request(`probe-check-${project}`, {type:'PING',text:'probe',project}, 'PONG');
+      assert.equal(status.project, project);
+      assert.equal(status.projectAvailable, project === 'extra');
+      assert.doesNotMatch(JSON.stringify(status), /agent-mail-collab-/);
+    }
     assert.doesNotMatch(logs.get('router'), /OMP turn: .*thread=probe-check/);
     const question = { type:'CHAT', text:'Which source?', track:true };
     assert.equal((await request('switch', {...question,project:'extra'}, 'RESPONSE')).text, 'alternate evidence');

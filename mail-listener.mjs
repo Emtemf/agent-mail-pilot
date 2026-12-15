@@ -229,10 +229,15 @@ function failure(message, type, reason) {
   return { type, failed: true, text, replyTo: message.id };
 }
 
-async function answerProbe(message, peer) {
+async function answerProbe(message, peer, project) {
   const history = await readHistory(message, peer);
   if (history.some(m => m.from === agent && m.to === peer && readEnvelope(m)?.type === 'PONG' && readEnvelope(m).replyTo === message.id)) return;
-  await sendEnvelope(agent, peer, message.thread, { type: 'PONG', text: 'online', replyTo: message.id }, message);
+  const reply = { type: 'PONG', text: 'online', replyTo: message.id, chatEnabled: Number.isFinite(chatCutoff) };
+  if (isName(project)) {
+    reply.project = project;
+    reply.projectAvailable = Boolean(await projectRoot(project));
+  }
+  await sendEnvelope(agent, peer, message.thread, reply, message);
 }
 
 async function respondToChat(message, body, peer) {
@@ -447,7 +452,7 @@ async function poll() {
       handled = true;
       try {
         console.log(`[${new Date().toISOString()}] received ${body.type} ${message.id} in ${message.thread}`);
-        if (body.type === 'PING') await answerProbe(message, peer);
+        if (body.type === 'PING') await answerProbe(message, peer, body.project);
         else if (body.type === 'PONG' || body.type === 'PROGRESS') { /* archive for watch */ }
         else if (chat && /^(?:ACK|已读|收到)[.!。！]?$/i.test(body.text.trim())) {
           console.log(`[${new Date().toISOString()}] acknowledged by ${peer} in ${message.thread} (${message.id})`);

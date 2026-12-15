@@ -2,7 +2,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const backend = process.env.AGENTCOMM_BACKEND || 'git+https://github.com/Emtemf/agent-mail-pilot.git';
+export const backend = process.env.AGENTCOMM_BACKEND;
+if (!backend?.trim()) throw new Error('Set AGENTCOMM_BACKEND explicitly before starting a listener or router.');
 export const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@yonidavidson', 'agentcomm', 'dist', 'cli.js');
 let gitBackend;
 export async function gitSnapshot(prefix, bodies) {

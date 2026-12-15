@@ -26,6 +26,7 @@ async function profile(t) {
   };
   if (process.platform === 'win32') env.SystemRoot = process.env.SystemRoot;
   const opts = { agent: 'local', peers: 'first, second', workspace, runner: 'codex', runnerBin: process.execPath };
+  opts.backend = 'git+' + pathToFileURL(join(root, 'mail.git')).href;
   return { root, home, opts, env, cli };
 }
 
@@ -37,6 +38,7 @@ test('failed reconfiguration preserves the complete profile, including write pol
   assert.deepEqual(config.peers, ['first', 'second']);
   assert.equal(config.allowWrite, false);
   for (const patch of [
+    { backend: undefined },
     { peers: 'local' }, { peers: 'first,,second' }, { peers: ['First', 'first'] }, { agent: '../local' },
     { workspace: ctx.cli }, { allowWrite: 'yes' }, { runner: 'unknown' }, { runnerBin: ctx.root },
     { runner: 'omp', ompCli: join(ctx.root, 'missing.js') }, { proxy: 'http://name:pass@localhost' },

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 const root = dirname(fileURLToPath(import.meta.url));
 const usage = `node pilot.mjs <command> [--home <private profile directory>]
   join --agent NAME --peers NAME,... --workspace DIR [--runner codex|claude|omp] [--no-chat]
-       [--backend URI] [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
+       --backend URI [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
   status | leave
   probe --peer NAME [--timeout-ms MS --poll-ms MS]
   send --peer NAME (--text MESSAGE [--thread ID] | --objective TASK) [--project ALIAS] [--wait]
@@ -163,6 +163,19 @@ async function main() {
   const file = join(home, 'config.json');
   const config = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
   const env = environment(home, config);
+  if (config && !['status','stop','leave','update','test'].includes(action) && !(action === 'autostart' && opts.off)) {
+    if (config.confirmedBackend && config.confirmedBackend !== config.backend) {
+      throw new Error('Backend changed. Use a new profile instead of redirecting existing history.');
+    }
+    if (!config.confirmedBackend && /^git\+https:\/\/github\.com\/Emtemf\/agent-mail-pilot(?:\.git)?\/?(?:\?|$)/i.test(config.backend)) {
+      if (action !== 'join' || opts.backend !== config.backend) {
+        throw new Error('Legacy public mailbox. For public test data only, confirm with join --backend ' + config.backend);
+      }
+      checkRejoin(config, opts);
+      config.confirmedBackend = config.backend;
+      await (await import('./pilot-setup.mjs')).saveProfile(home, config);
+    }
+  }
   const ctx = {root,home,config,opts,args,env,action};
   if (action === 'init' || action === 'join') {
     if (action === 'join' && process.platform !== 'win32') throw new Error('Background join requires Windows');

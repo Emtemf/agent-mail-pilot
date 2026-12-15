@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const backendDefault = 'git+https://github.com/Emtemf/agent-mail-pilot.git';
 const agentcomm = '@yonidavidson/agentcomm';
 const pin = '0.21.1';
 const windows = process.platform === 'win32';
@@ -301,12 +300,13 @@ export async function init(ctx) {
     agent: text(opts.agent, '--agent'),
     peers: peers.flatMap(value => text(value, '--peers').split(',').map(name => name.trim())),
     workspace: resolve(text(opts.workspace, '--workspace')),
-    backend: opts.backend === undefined ? backendDefault : text(opts.backend, '--backend'),
+    backend: text(opts.backend, '--backend'),
     allowWrite: flag(opts.allowWrite, '--allow-write'),
   };
   if (ctx.action === 'join' && !config.allowWrite && !opts.noChat) config.chatSince = new Date().toISOString();
   if (opts.proxy !== undefined) config.proxy = text(opts.proxy, '--proxy');
   validateBase(config);
+  config.confirmedBackend = config.backend;
   const paths = locations(ctx);
   const env = proxyEnv(ctx.env, config.proxy);
   Object.assign(config, await selectRunner(opts, paths, env));

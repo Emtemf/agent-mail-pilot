@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { checkSpace } from './pilot-spaces.mjs';
 
 const agentcomm = '@yonidavidson/agentcomm';
 const pin = '0.21.1';
@@ -306,6 +307,7 @@ export async function init(ctx) {
   if (ctx.action === 'join' && !config.allowWrite && !opts.noChat) config.chatSince = new Date().toISOString();
   if (opts.proxy !== undefined) config.proxy = text(opts.proxy, '--proxy');
   validateBase(config);
+  checkSpace(ctx, config);
   config.confirmedBackend = config.backend;
   const paths = locations(ctx);
   const env = proxyEnv(ctx.env, config.proxy);

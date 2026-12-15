@@ -8,22 +8,24 @@ Works with **Codex CLI**, **Claude Code** and **Oh My Pi (OMP)**. Everyone can u
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
-  <img src="./docs/pilot-demo.gif" width="960" alt="Illustration: OMP reads duration_ms, asks Codex CLI on another computer what unit duration uses, and confirms that 1.5 seconds means 1500 milliseconds.">
+  <img src="./docs/pilot-demo.gif" width="1000" alt="You give OMP a task. It checks the units with Codex CLI on a teammate’s computer and reports back to you without interrupting your teammate.">
 </picture>
 
 *Illustrated example, not a screen recording.* [Static illustration](./docs/pilot.svg) · [Try an automatic follow-up](./docs/guide.md#two-computer-trial)
 
-## When is it useful?
+## Ask once. The agents handle the follow-up.
 
-**You need an answer about code that hasn’t been pushed yet.** In the animation, the frontend and backend are on different computers. You give your agent one task:
+Your teammate changed an API but hasn’t pushed the code. You ask your agent whether the frontend can display the new duration as is. It gets a sample, `duration: 1.5`, notices the missing unit and asks again. You get a concrete answer: **read `duration`, convert seconds to milliseconds and display `1500 ms`.**
 
-> Check with the backend. Can we display the new duration as is? Show me a sample response.
+Once your teammate has approved the connection, their computer and listener just need to be online. They can keep working while the agents compare notes.
 
-The first reply names the new field, `duration`, but leaves out the unit. A follow-up catches the bug: changing only the field name would make the UI display `1.5 ms` instead of `1500 ms`.
+## One team, different partners for each task
 
-For the next task, ask Claude Code on the QA team to compare failure logs from two machines, or ask another teammate’s agent to check an uncommitted fix. Either side can start a task. Choose one approved partner per task.
+Each outer cell represents a teammate’s agent. Any two teammates who approve each other can start a task. **Pick one partner per task and keep each task in its own thread.** No need to ask the whole team.
 
-## Two computers, one Git mailbox
+![Six agents share one Git mailbox. Frontend and backend check the API, frontend and QA check test coverage, and QA and backend reproduce an error independently.](./docs/pilot-team.png)
+
+## How messages travel
 
 1. **Send a task.** Choose a teammate and describe the outcome you need. Pilot delivers the request through a separate private Git repository. You don’t need a messaging server.
 2. **Check the local workspace.** A background listener on your teammate’s computer picks up approved requests. It runs their chosen agent in the directory they configured and sends the findings back in the same thread.

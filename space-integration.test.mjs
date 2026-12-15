@@ -83,6 +83,7 @@ test('named Git spaces isolate simultaneous same-thread chats and rebuild only t
   for (const space of spaces) {
     const dir = join(root, space.name);
     const sender = join(dir, agent);
+    space.sender = sender;
     const workspace = join(dir, peer);
     const evidence = join(dir, 'approved project');
     for (const path of [sender, workspace, evidence]) await mkdir(path, { recursive: true });
@@ -111,10 +112,14 @@ test('named Git spaces isolate simultaneous same-thread chats and rebuild only t
     let log = '';
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { log += chunk; });
     try {
-      const queued = JSON.parse(await command(space, 'send', '--peer', peer, '--project', project, '--thread', thread, '--text', question));
+      const sent = await exec(process.execPath, [pilot, 'send', '--peer', peer, '--project', project, '--thread', thread, '--text', question],
+        { ...options, cwd: space.sender });
+      const queued = JSON.parse(sent.stdout);
+      assert.equal(queued.space, space.name);
       assert.ok(queued.id);
       assert.deepEqual([queued.state, queued.thread, queued.from, queued.peer], ['queued', thread, agent, peer]);
-      const reply = JSON.parse(await command(space, 'watch', '--thread', thread, '--timeout-ms', '40000', '--poll-ms', '1000'));
+      const reply = JSON.parse(await command({ name: queued.space }, 'watch', '--thread', queued.thread, '--request', queued.id, '--timeout-ms', '40000', '--poll-ms', '1000'));
+      assert.equal(reply.space, queued.space);
       assert.deepEqual([reply.state, reply.thread, reply.from, reply.peer, reply.id], ['RESPONSE', thread, agent, peer, queued.id]);
       assert.ok(reply.messageId);
       assert.deepEqual(JSON.parse(reply.text), { answer: space.answer, question, history: space.history });
@@ -153,6 +158,7 @@ test('named Git spaces isolate simultaneous same-thread chats and rebuild only t
     for (const path of paths.split(/\r?\n/).filter(path => path.endsWith('.json'))) {
       const { id, thread: actualThread, from, to, body } = JSON.parse(await git('show', `${rev}:${path}`));
       const packet = JSON.parse(body);
+      assert.ok(!Object.hasOwn(packet, 'space'));
       assert.equal(actualThread, thread);
       assert.equal(to, from === agent ? peer : agent);
       if (packet.type === 'PROGRESS') {

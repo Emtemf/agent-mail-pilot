@@ -15,7 +15,6 @@ const isName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*
 const hasText = value => typeof value === 'string' && value.trim().length > 0;
 const terminal = state => state === 'DONE' || state === 'BLOCKED' || state === 'RESPONSE' || state === 'online';
 const progressTtl = 5 * 60_000;
-const print = value => console.log(JSON.stringify(value, null, 2));
 
 function duration(value, flag, minimum) {
   const ms = Number(value);
@@ -48,7 +47,13 @@ async function history(backend, names, thread, ping) {
     // Probe replies and progress never enter either business reply chain.
     if (ping) {
       if (body.type === 'PONG' && body.text === 'online' && body.replyTo === ping.id &&
-          mail.from === ping.peer && mail.to === ping.from) pong = mail.id;
+          mail.from === ping.peer && mail.to === ping.from) {
+        pong = { messageId: mail.id };
+        if (typeof body.chatEnabled === 'boolean') pong.chatEnabled = body.chatEnabled;
+        if (ping.project && body.project === ping.project && typeof body.projectAvailable === 'boolean') {
+          pong.projectAvailable = body.projectAvailable;
+        }
+      }
       return;
     }
     if (body.type === 'PROGRESS') {
@@ -129,7 +134,17 @@ function traceChat({ chats, progress }, agent, thread, seed) {
 
 // Order by causality, not filenames or clocks on different machines. The
 // coordinator decides after GOAL or RESULT; only the delegate answers TASK.
-function trace(snapshot, agent, thread, seed) {
+function trace(snapshot, agent, thread, seed, request) {
+  // Resolve the receipt against approved history, never against the latest question.
+  if (!seed && request) {
+    const chat = snapshot.chats.get(request);
+    if (chat?.envelope.type === 'CHAT') seed = { id: request, from: chat.from, peer: chat.to };
+    else {
+      const goal = snapshot.messages.get(request);
+      if (goal?.envelope.type !== 'GOAL') return;
+      seed = { id: request, coordinator: goal.from, peer: goal.envelope.peer };
+    }
+  }
   if (seed?.from) return traceChat(snapshot, agent, thread, seed);
   const { messages, progress } = snapshot;
   const goals = [...messages.values()].filter(({ id, from, envelope }) => envelope.type === 'GOAL' &&
@@ -149,7 +164,7 @@ function trace(snapshot, agent, thread, seed) {
 
 // SDK environment (proxy, cache, Git timeout) is process-local. A worker keeps
 // it profile-specific and lets the caller bound even a stalled SDK operation.
-async function readMailbox({ agent, peers, thread, pollMs, seed, probe }) {
+async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request }) {
   const { AGENTCOMM_CLI: cli, AGENTCOMM_BACKEND: uri } = process.env;
   const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
   // The listener launches agentcomm in the profile workspace, whereas workers
@@ -171,11 +186,11 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe }) {
     const snapshot = await history(backend, names, thread, probe ? seed : undefined);
     if (probe) {
       if (snapshot.pong) {
-        parentPort.postMessage({ ...seed, state: 'online', messageId: snapshot.pong });
+        parentPort.postMessage({ ...seed, state: 'online', ...snapshot.pong });
         return;
       }
     } else {
-      const result = trace(snapshot, agent, thread, seed);
+      const result = trace(snapshot, agent, thread, seed, request);
       // Refresh the expiry when a new receipt arrives, even at the same stage.
       if (!previous || previous.state !== result?.state || previous.progress?.stage !== result?.progress?.stage ||
           previous.progress?.expires !== result?.progress?.expires) {
@@ -200,15 +215,22 @@ if (workerData?.pilotMailbox) {
   }
 }
 
-async function observe({ config, env, action }, { thread, seed, timeoutMs, pollMs }) {
+function resumeHint(ctx, thread, request) {
+  const scope = ctx.name ? ` --space ${ctx.name}` : ' (use the same --home)';
+  const pin = request ? ` --request ${request}` : '';
+  return ` Resume with watch --thread ${thread}${pin}${scope}; do not resubmit.`;
+}
+
+async function observe(ctx, { thread, seed, timeoutMs, pollMs }) {
+  const { config, env, action, opts: { request } } = ctx;
   const probe = action === 'probe';
   const { agent, peers } = config;
   const signal = AbortSignal.timeout(timeoutMs);
   const worker = new Worker(new URL(import.meta.url), {
-    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe } },
+    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe, request } },
   });
-  const resume = thread && !probe ? ` Resume with watch --thread ${thread}; do not resubmit.` : '';
   let current = seed, lastStatus, expiry;
+  const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
   const status = () => {
     const { state = 'checking mailbox', progress } = current ?? {};
     return progress?.expires > Date.now() ? `${state} (${progress.stage})` : state;
@@ -222,7 +244,7 @@ async function observe({ config, env, action }, { thread, seed, timeoutMs, pollM
   const heartbeat = thread && setInterval(report, 30000, true);
   try {
     for await (const [result] of on(worker, 'message', { signal, close: ['exit'] })) {
-      if (result.error) throw new Error(result.error + resume);
+      if (result.error) throw new Error(result.error + resume());
       if (!thread || terminal(result.state)) return result;
       current = result;
       report();
@@ -231,11 +253,11 @@ async function observe({ config, env, action }, { thread, seed, timeoutMs, pollM
         expiry = setTimeout(report, result.progress.expires - Date.now());
       }
     }
-    throw new Error(`Mailbox reader exited unexpectedly.${resume}`);
+    throw new Error(`Mailbox reader exited unexpectedly.${resume()}`);
   } catch (error) {
     if (!signal.aborted) throw error;
     if (probe) return { ...seed, state: 'unknown' };
-    throw new Error(`Mailbox ${thread ? 'watch' : 'discovery'} timed out after ${timeoutMs} ms (${status()}).${resume}`);
+    throw new Error(`Mailbox ${thread ? 'watch' : 'discovery'} timed out after ${timeoutMs} ms (${status()}).${resume()}`);
   } finally {
     clearTimeout(expiry);
     clearInterval(heartbeat);
@@ -252,26 +274,39 @@ async function submit({ config, env }, argv, operation, input) {
     const [{ stdout }] = await Promise.all([command, sending]);
     return JSON.parse(stdout);
   } catch {
-    // execFile errors contain the entire command, including the objective.
-    throw new Error(`${operation} unconfirmed: mailbox offline, command failed or timed out. Check the profile, connectivity and mailbox before retrying.`);
+    // Never expose the command or the message body in diagnostics.
+    throw new Error(`${operation} unconfirmed: mailbox offline, command failed or timed out.`);
   }
 }
 
 async function sendDirect(ctx, peer, thread, envelope) {
   const { agent, cli, backend } = ctx.config;
   const body = JSON.stringify(envelope);
-  const operation = envelope.type === 'PING' ? 'Probe' : 'Chat';
-  const delivery = await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
-    '--thread', thread, '--subject', subject, 'send', peer], `${operation} submission`, body);
-  if (!isName(delivery?.id) || delivery.from !== agent || delivery.to !== peer || delivery.thread !== thread ||
-      delivery.subject !== subject || delivery.body !== body) {
-    throw new Error(`Unexpected ${operation} receipt; check the mailbox before retrying`);
+  const goal = envelope.type === 'GOAL';
+  const to = goal ? agent : peer;
+  const operation = goal ? 'Goal' : envelope.type === 'PING' ? 'Probe' : 'Chat';
+  let delivery;
+  try {
+    delivery = await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
+      '--thread', thread, '--subject', subject, 'send', to], `${operation} submission`, body);
+    if (!isName(delivery?.id) || delivery.from !== agent || delivery.to !== to || delivery.thread !== thread ||
+        delivery.subject !== subject || delivery.body !== body) throw new Error(`Unexpected ${operation} receipt.`);
+  } catch (error) {
+    if (operation === 'Probe') throw error;
+    // A follow-up can share a thread with an older completed question. Without
+    // its receipt, a bare watch cannot establish that this send succeeded.
+    const hint = ctx.opts.thread ? ` Check the original mailbox history for ${thread}; do not resubmit or assume the latest answer is yours.`
+      : resumeHint(ctx, thread);
+    throw new Error(error.message + hint);
   }
-  return { id: delivery.id, thread, from: agent, peer, state: 'queued' };
+  const sender = goal ? { coordinator: agent } : { from: agent };
+  return { id: delivery.id, thread, ...sender, peer, state: 'queued' };
 }
 
 export async function mail(ctx) {
-  const { action, args, config, opts, root, env } = ctx;
+  const { action, args, config, opts, env } = ctx;
+  // Local routing metadata never belongs in a shared envelope.
+  const print = value => console.log(JSON.stringify(ctx.name ? { space: ctx.name, ...value } : value, null, 2));
   const { agent, peers, backend, cli } = config;
   if (!isName(agent) || !Array.isArray(peers) || !peers.every(isName) || !hasText(cli) ||
       !/^(file|git\+(file|https?|ssh)):\/\/.+/.test(backend) || env.AGENTCOMM_BACKEND !== backend ||
@@ -294,6 +329,7 @@ export async function mail(ctx) {
   const timeoutMs = duration(opts.timeoutMs ?? (probe ? 60000 : 1800000), '--timeout-ms', 1);
   const pollMs = duration(opts.pollMs ?? (probe ? 3000 : 15000), '--poll-ms', 1000);
   let thread = opts.thread, seed;
+  if (opts.request !== undefined && !isName(opts.request)) throw new Error('Use --request ID from the original receipt');
   if (action === 'send' || probe) {
     if (env.PILOT_IN_LISTENER === '1' || process.env.PILOT_IN_LISTENER === '1') {
       throw new Error('Nested sends are disabled inside listener runs');
@@ -302,13 +338,14 @@ export async function mail(ctx) {
     if (!isName(peer) || !peers.includes(peer) || peer.toLowerCase() === agent.toLowerCase()) {
       throw new Error('Choose another approved mailbox with --peer NAME');
     }
+    if (project !== undefined && !isName(project)) throw new Error('Use --project ALIAS with mailbox name syntax');
     if (probe) {
-      const ping = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe' });
+      const ping = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe', project });
+      if (project) ping.project = project;
       const result = await observe(ctx, { thread: ping.thread, seed: ping, timeoutMs, pollMs });
       if (result.state === 'unknown') process.exitCode = 1;
       return print(result);
     }
-    if (project !== undefined && !isName(project)) throw new Error('Use --project ALIAS with mailbox name syntax');
     if ((text === undefined) === (objective === undefined)) {
       throw new Error('Choose exactly one of --text TEXT or --objective TEXT');
     }
@@ -320,14 +357,10 @@ export async function mail(ctx) {
     } else {
       if (thread !== undefined) throw new Error('--thread is only supported with --text');
       if (!hasText(objective) || objective.length > 12000) throw new Error('Provide --objective TEXT (1–12000 characters)');
-      const argv = [join(root, 'mail-listener.mjs'), 'goal', agent, peer, objective];
-      if (project !== undefined) argv.push(project);
-      seed = await submit(ctx, argv, 'Goal submission');
-      if (seed?.state !== 'queued' || seed.coordinator !== agent || seed.peer !== peer || !isName(seed.id) || !isName(seed.thread)) {
-        throw new Error('Unexpected goal receipt; check the mailbox before retrying');
-      }
+      seed = await sendDirect(ctx, peer, `goal-${randomUUID()}`, { type: 'GOAL', peer, text: objective, project, track: true });
     }
     if (!opts.wait) return print(seed);
+    console.error(`Request ${seed.id}.${resumeHint(ctx, seed.thread, seed.id)}`);
     thread = seed.thread;
   }
   if (!isName(thread)) throw new Error('Use watch --thread ID from a send receipt');

@@ -77,6 +77,23 @@ test('probe requires its own linked PONG, times out as unknown and accepts archi
     { id: next.id, thread: next.thread, from: 'alice', peer: 'bob', state: 'online', messageId: reply.id });
 });
 
+test('probe only trusts boolean hints for the requested project, not arbitrary reply fields', async t => {
+  const { run, bus } = await fixture(t);
+  for (const project of ['reports', 'other']) {
+    const waiting = run('probe', '--peer', 'bob', '--project', 'reports', '--timeout-ms', '8000', '--poll-ms', '1000');
+    await untilStatus(waiting, 'queued');
+    const [ping] = await bus.peek('bob');
+    assert.equal(JSON.parse(ping.body).project, 'reports');
+    await bus.send({ from:'bob', to:'alice', subject, thread:ping.thread, body: JSON.stringify({ type:'PONG',
+      replyTo:ping.id, text:'online', chatEnabled:false, project, projectAvailable:true, workspace:'private' }) });
+    const status = JSON.parse((await waiting).stdout);
+    assert.equal(status.chatEnabled, false);
+    assert.equal(status.projectAvailable, project === 'reports' ? true : undefined);
+    assert.ok(!('workspace' in status));
+    await bus.inbox('bob', { deliver() {} });
+  }
+});
+
 test('send forwards remote project aliases on both request types', async t => {
   const { read, bus } = await fixture(t);
   const project = 'Remote_2-src';
@@ -117,6 +134,8 @@ test('send --text tracks the latest question across archives and ignores unrelat
   await bus.inbox('alice', { deliver() {} });
   assert.deepEqual(await read(...watch, '--timeout-ms', '5000'),
     { ...followup, state: 'RESPONSE', messageId: reply.id, text: 'public link' });
+  assert.equal((await read(...watch, '--request', first.id, '--timeout-ms', '5000')).text, 'report.txt');
+  await assert.rejects(run(...watch, '--request', 'absent', '--timeout-ms', '600'), { stderr: /timed out.*--request absent/ });
   await respond(question.id, 'different answer');
   await assert.rejects(run(...watch), { code: 1, stderr: /Conflicting replies/ });
 });
@@ -181,6 +200,8 @@ test('send rejects invalid or nested submissions before writing', async t => {
   await assert.rejects(run(...send, '--objective', 'verify', '--project', 'C:\\private'), { stderr: /--project/ });
   await assert.rejects(run('probe', '--peer', 'outsider'), { stderr: /approved/ });
   await assert.rejects(run('probe', '--peer', 'bob', '--timeout-ms', '0'), { stderr: /timeout-ms/ });
+  await assert.rejects(run('probe', '--peer', 'bob', '--project', '../other'), { stderr: /--project/ });
+  await assert.rejects(run('watch', '--thread', 't', '--request', '../other'), { stderr: /--request/ });
   options.env.PILOT_IN_LISTENER = '1';
   await assert.rejects(run(...send, '--text', 'hi'), { stderr: /Nested/ });
   await assert.rejects(run(...send, '--objective', 'verify'), { stderr: /Nested/ });
@@ -278,6 +299,7 @@ test('watch follows only the approved, linked chain across archives and pending 
   const done = await reply('alice', 'bob', 'DONE', last.id);
   const answer = await read(...watch, '--timeout-ms', '5000');
   assert.deepEqual(answer, { ...goal, state: 'DONE', text: 'evidence', messageId: done.id });
+  assert.deepEqual(await read(...watch, '--request', goal.id, '--timeout-ms', '5000'), answer);
   assert.ok((await bus.peek('bob')).some(item => item.id === done.id));
   await reply('alice', 'bob', 'BLOCKED', last.id);
   await assert.rejects(run(...watch), { code: 1, stderr: /Conflicting replies/ });
@@ -300,6 +322,22 @@ test('send --objective --wait reports its receipt and returns BLOCKED without ru
   await bus.send({ from: 'alice', to: 'bob', subject, thread: seed.thread,
     body: JSON.stringify({ type: 'BLOCKED', replyTo: seed.id, text: 'missing prerequisite' }) });
   await blocked;
+});
+
+test('a lost submission receipt preserves the new goal thread without disclosing or repeating work', async t => {
+  const { run, config, save, bus } = await fixture(t);
+  config.cli = join(config.workspace, 'lost-receipt.cjs');
+  await writeFile(config.cli, `const r = require('node:child_process').spawnSync(process.execPath,
+    [${JSON.stringify(cli)}, ...process.argv.slice(2)], {stdio:['inherit','ignore','ignore']}); process.exit(1);`);
+  await save();
+  await assert.rejects(run('send', '--peer', 'bob', '--objective', 'private objective'), error => {
+    assert.match(error.stderr, /unconfirmed.*watch --thread goal-.*do not resubmit/);
+    assert.doesNotMatch(error.stderr, /private objective/);
+    return true;
+  });
+  const jobs = await bus.peek('alice');
+  assert.equal(jobs.length, 1);
+  assert.equal(JSON.parse(jobs[0].body).text, 'private objective');
 });
 
 test('discovery never registers, and an advertised capability does not grant approval', async t => {

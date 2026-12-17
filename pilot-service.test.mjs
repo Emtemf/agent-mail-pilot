@@ -8,6 +8,20 @@ import { service } from './pilot-service.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+test('hidden Windows sign-in preserves profile paths and propagates startup errors',
+  { skip: process.platform !== 'win32' }, async t => {
+    const home = await mkdtemp(join(tmpdir(), "pilot user's [sign in] "));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const entry = join(home, 'pilot.mjs');
+    await writeFile(entry, `import { writeFileSync } from 'node:fs';
+      writeFileSync(new URL('argv', import.meta.url), JSON.stringify(process.argv.slice(2)));
+      process.exitCode = 17;`);
+    const host = join(process.env.SystemRoot, 'System32', 'wscript.exe');
+    await assert.rejects(promisify(execFile)(host, ['//B', '//NoLogo', join(import.meta.dirname, 'pilot-logon.js'),
+      process.execPath, entry, home], { windowsHide: true, timeout: 10000 }), { code: 17 });
+    assert.deepEqual(JSON.parse(await readFile(join(home, 'argv'), 'utf8')), ['start', '--home', home]);
+  });
+
 // No mailbox, runner, network access or logon registration. The middle
 // process exits before stop so a simple recursive PID walk would miss its child.
 const fixture = `

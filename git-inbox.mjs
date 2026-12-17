@@ -1,3 +1,4 @@
+import './quiet-git.mjs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';

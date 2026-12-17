@@ -74,7 +74,7 @@ async function supervise() {
   process.once('disconnect', stop);
   await Promise.all(environments.map(env => new Promise(resolve => {
     if (inbox) env.AGENTCOMM_SHARED_INBOX = '1';
-    const child = spawn(process.execPath, [listener], { env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    const child = spawn(process.execPath, [listener], { windowsHide: true, env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
     children.push(child);
     if (inbox) child.on('message', request => {
       if (request !== 'peek' || stopping) return;

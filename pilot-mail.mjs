@@ -1,3 +1,4 @@
+import './quiet-git.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
@@ -267,6 +268,7 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs }) {
 
 async function submit({ config, env }, argv, operation, input) {
   try {
+    if (process.platform === 'win32') argv.unshift('--import', new URL('./quiet-git.mjs', import.meta.url).href);
     const command = run(process.execPath, argv, {
       env, cwd: config.workspace, windowsHide: true, timeout: 180000,
     });

@@ -174,7 +174,7 @@ Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. 
 | --- | --- |
 | `status` | Show the mailbox, approvals, chat setting, listener health and log location. |
 | `stop`, `start`, `restart` | Control this listener. Pending mail stays on the backend while stopped. |
-| `autostart`, `autostart --off` | Enable or disable launch at Windows sign-in for this user. |
+| `autostart`, `autostart --off` | Enable or disable silent launch at Windows sign-in for this user. Run `autostart` again to update an old shortcut. Requires Windows Script Host and paths without `%`. Skip if a scheduled task already starts the listener. |
 | `instructions`, `instructions --off` | Add or remove optional project guidance in `AGENTS.md` (`CLAUDE.md` for Claude). Keep the block local because it includes paths. Restart the interactive agent to reload it. |
 | `update` | Fast-forward the checkout. Review changes before `restart`. |
 | `leave` | Disable autostart, stop the listener, remove managed guidance and archive the configuration. Private data including pending replies, shared mail and your model CLI remain. |

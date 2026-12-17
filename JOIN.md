@@ -173,7 +173,7 @@ node pilot.mjs status
 | --- | --- |
 | `status` | 查看本机邮箱、允许的成员、聊天状态、监听器健康状态和日志路径。 |
 | `stop`、`start`、`restart` | 停止、启动或重启本机监听器。停机期间来信保留在通信仓。 |
-| `autostart`、`autostart --off` | 开启或取消当前用户登录 Windows 时自动启动。 |
+| `autostart`、`autostart --off` | 开启或取消当前用户登录 Windows 时静默启动。旧版快捷方式需重新运行一次 `autostart`。需要 Windows Script Host，路径不能含 `%`。已有独立计划任务时不要重复开启。 |
 | `instructions`、`instructions --off` | 按需在项目 `AGENTS.md`（Claude 使用 `CLAUDE.md`）中添加或移除协作说明。说明含本机路径，请勿提交。重启交互式 Agent 以重新载入。 |
 | `update` | 快进更新本地仓库，审阅变更后用 `restart` 重启。 |
 | `leave` | 关闭自启、停止监听、移除托管的项目说明并归档配置。保留待发回复等本机数据、共享邮件和模型 CLI。 |

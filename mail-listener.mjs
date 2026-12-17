@@ -77,6 +77,7 @@ function reportStatus() {
 
 function runMail(phase, args = [], { as = agent, thread, message, input = "" } = {}) {
   const argv = [cli, "--as", as, "--backend", backend, "--direct", "--json"];
+  if (process.platform === 'win32') argv.unshift('--import', new URL('./quiet-git.mjs', import.meta.url).href);
   if (thread) argv.push("--thread", thread);
   if (phase === "send") argv.push("--subject", subject);
   argv.push(phase, ...args);
@@ -85,7 +86,7 @@ function runMail(phase, args = [], { as = agent, thread, message, input = "" } =
 
 function runProcess(binary, args, input, phase, timeoutMs, message, completed = null, cwd = workspace) {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(binary, args, { windowsHide: true, cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
     const stop = () => child.kill();
     process.once('exit', stop);
     const progress = { phase, message, pid: child.pid, startedAt: performance.now(), timeoutMs };

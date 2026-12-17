@@ -135,11 +135,13 @@ if ($present -and $shortcut.Description -ne $env:PILOT_KEY) {
 if ($env:PILOT_OFF -eq '1') {
     Remove-Item -LiteralPath $link
 } else {
+    if (($env:PILOT_NODE + $env:PILOT_CLI + $env:PILOT_HOME) -match '%') { throw 'Sign-in paths cannot contain %' }
+    if (!(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\wscript.exe'))) { throw 'Windows Script Host required for sign-in' }
     $shortcut.Description = $env:PILOT_KEY
-    $shortcut.TargetPath = $env:PILOT_NODE
-    $shortcut.Arguments = '"' + $env:PILOT_CLI + '" start --home "' + $env:PILOT_HOME + '"'
+    $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $shortcut.Arguments = '//B //NoLogo "' + (Join-Path $env:PILOT_ROOT 'pilot-logon.js') + '" "' + $env:PILOT_NODE + '" "' + $env:PILOT_CLI + '" "' + $env:PILOT_HOME + '"'
     $shortcut.WorkingDirectory = $env:PILOT_ROOT
-    $shortcut.WindowStyle = 7
+    $shortcut.WindowStyle = 1
     $shortcut.Save()
 }
 `;
@@ -259,6 +261,7 @@ export async function service({ root, home, config, opts = {}, env, action }) {
   if (action === 'autostart') {
     const cli = join(root, 'pilot.mjs');
     if (!off) await access(cli);
+    if (!off) await access(join(root, 'pilot-logon.js'));
     await powershell(logon, { ...process.env, ...control, PILOT_KEY: key, PILOT_CLI: cli,
       PILOT_HOME: profile, PILOT_ROOT: root, PILOT_OFF: off ? '1' : '0' });
     console.log(`Autostart ${off ? 'disabled' : 'enabled'} (current user Startup folder: ${key}.lnk)`);

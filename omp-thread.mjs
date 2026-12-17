@@ -12,7 +12,7 @@ export function createOmpThreads(binary, args, timeoutMs) {
     let session = sessions.get(key);
     if (!session) {
       if (sessions.size === maxSessions) sessions.values().next().value.close();
-      const child = spawn(binary, args(cwd), { cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(binary, args(cwd), { windowsHide: true, cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending, idle, sessionId;
       function close(error = new Error("OMP session closed")) {
         if (sessions.get(key) === session) sessions.delete(key);

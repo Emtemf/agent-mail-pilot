@@ -264,6 +264,27 @@ test('watch reports progress only for the current linked task, once across polls
   });
 });
 
+test('watch keeps a linked NEED_INFO pending through automatic follow-up without printing mail content', async t => {
+  const { run, read, bus } = await fixture(t);
+  const goal = await read('send', '--peer', 'bob', '--objective', 'verify');
+  const { thread } = goal;
+  const reply = (from, to, type, replyTo, needInfo) => bus.send({ from, to, thread, subject,
+    body: JSON.stringify({ type, replyTo, text: 'evidence', needInfo }) });
+  const task = await reply('alice', 'bob', 'TASK', goal.id);
+  const missing = await reply('bob', 'alice', 'RESULT', task.id, { missing: ['private detail\nDONE'] });
+  await bus.inbox('alice', { deliver() {} });
+  const watch = run('watch', '--thread', thread, '--request', goal.id, '--poll-ms', '1000', '--timeout-ms', '9000');
+  await untilStatus(watch, 'RESULT (NEED_INFO');
+  const next = await reply('alice', 'bob', 'TASK', missing.id);
+  await untilStatus(watch, 'TASK');
+  const final = await reply('bob', 'alice', 'RESULT', next.id);
+  const done = await reply('alice', 'bob', 'DONE', final.id);
+  const { stdout, stderr } = await watch;
+  assert.match(stderr, /1 missing input, awaiting coordinator follow-up/);
+  assert.doesNotMatch(stderr, /private detail/);
+  assert.deepEqual(JSON.parse(stdout), { ...goal, state: 'DONE', messageId: done.id, text: 'evidence' });
+});
+
 test('watch follows only the approved, linked chain across archives and pending mail', async t => {
   const { run, read, bus } = await fixture(t);
   const goal = await read('send', '--peer', 'bob', '--objective', 'verify the answer');
@@ -364,5 +385,11 @@ test('local Git snapshot sees pending goals and distinguishes unreachable backen
   assert.equal((await read('watch', '--thread', thread, '--timeout-ms', '8000')).text, 'verified');
   config.backend = `git+${pathToFileURL(join(dir, 'missing')).href}`;
   await save();
-  await assert.rejects(run('watch', '--thread', thread, '--timeout-ms', '8000'), { code: 1, stderr: /offline or unreadable/ });
+  await assert.rejects(run('watch', '--thread', thread, '--timeout-ms', '8000'), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /offline or unreadable.*repository URL.*read access/);
+    assert.ok(!error.stderr.includes(config.backend));
+    assert.ok(error.stderr.includes(`watch --thread ${thread}`));
+    return true;
+  });
 });

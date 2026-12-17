@@ -109,6 +109,19 @@ try {
         statusMs = if ($env:AGENTCOMM_STATUS_MS) { [long]$env:AGENTCOMM_STATUS_MS } else { 30000 }
         offset = (Get-Item -LiteralPath $env:PILOT_LOG).Length
     }
+    if ($action -eq 'restart') {
+        $meta.restartContext = @{ replacedRunning = $exists; restartedAt = $meta.startedAt }
+        # Launch history is optional. Missing or corrupt metadata must never prevent a restart.
+        if ([IO.File]::Exists($state)) {
+            try {
+                $previous = [IO.File]::ReadAllText($state) | ConvertFrom-Json
+                if ($previous.pid -gt 0 -and $previous.startedAt -gt 0) {
+                    $meta.restartContext.previousPid = [long]$previous.pid
+                    $meta.restartContext.previousStartedAt = [long]$previous.startedAt
+                }
+            } catch { }
+        }
+    }
     $meta.pid = $child.Id
     [IO.File]::WriteAllText($state, ($meta | ConvertTo-Json -Compress))
     [PilotJob]::KeepAlive($job, $child.Handle)
@@ -121,12 +134,18 @@ try {
 
 // No task credentials, administrator rights or shell command expansion. Pass
 // paths as data, not interpolated PowerShell, even for spaces and apostrophes.
-const logon = String.raw`
+const shortcut = String.raw`
 $ErrorActionPreference = 'Stop'
-$startup = [Environment]::GetFolderPath('Startup')
+$startup = if ($env:PILOT_ACTION -eq 'status' -and $env:PILOT_STARTUP) { $env:PILOT_STARTUP } else { [Environment]::GetFolderPath('Startup') }
 if (!$startup) { throw 'Cannot locate the current user Startup folder' }
 $link = Join-Path $startup ($env:PILOT_KEY + '.lnk')
 $present = Test-Path -LiteralPath $link
+$hostPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+$launcher = Join-Path $env:PILOT_ROOT 'pilot-logon.js'
+$arguments = '//B //NoLogo "' + $launcher + '" "' + $env:PILOT_NODE + '" "' + $env:PILOT_CLI + '" "' + $env:PILOT_HOME + '"'
+`;
+
+const logon = shortcut + String.raw`
 if (!$present -and $env:PILOT_OFF -eq '1') { exit 0 }
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($present -and $shortcut.Description -ne $env:PILOT_KEY) {
@@ -136,17 +155,48 @@ if ($env:PILOT_OFF -eq '1') {
     Remove-Item -LiteralPath $link
 } else {
     if (($env:PILOT_NODE + $env:PILOT_CLI + $env:PILOT_HOME) -match '%') { throw 'Sign-in paths cannot contain %' }
-    if (!(Test-Path -LiteralPath (Join-Path $env:SystemRoot 'System32\wscript.exe'))) { throw 'Windows Script Host required for sign-in' }
+    if (!(Test-Path -LiteralPath $hostPath)) { throw 'Windows Script Host required for sign-in' }
     $shortcut.Description = $env:PILOT_KEY
-    $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
-    $shortcut.Arguments = '//B //NoLogo "' + (Join-Path $env:PILOT_ROOT 'pilot-logon.js') + '" "' + $env:PILOT_NODE + '" "' + $env:PILOT_CLI + '" "' + $env:PILOT_HOME + '"'
+    $shortcut.TargetPath = $hostPath
+    $shortcut.Arguments = $arguments
     $shortcut.WorkingDirectory = $env:PILOT_ROOT
     $shortcut.WindowStyle = 1
     $shortcut.Save()
 }
 `;
 
-async function powershell(script, env, log) {
+// CreateShortcut loads an existing .lnk. Never save, repair or run it on status.
+const logonStatus = shortcut + String.raw`
+if (!$present) { exit 0 }
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+if ($shortcut.Description -ne $env:PILOT_KEY) { exit 12 }
+if ($shortcut.TargetPath -ne $hostPath -or $shortcut.Arguments -ne $arguments) { exit 11 }
+foreach ($file in $hostPath, $launcher, $env:PILOT_NODE, $env:PILOT_CLI) {
+    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { exit 11 }
+}
+exit 10
+`;
+
+function shortcutEnv(root, profile, key, startup = '') {
+  return { ...process.env, PILOT_KEY: key, PILOT_NODE: process.execPath, PILOT_CLI: join(root, 'pilot.mjs'),
+    PILOT_HOME: profile, PILOT_ROOT: root, PILOT_STARTUP: startup };
+}
+
+const lifecycleCodes = new Set([0, 10]);
+const modes = new Map([[0, 'off'], [10, 'silent'], [11, 'needs-update'], [12, 'conflict']]);
+
+export async function autostartStatus({ root, profile, key, startup }) {
+  const env = { ...shortcutEnv(root, profile, key, startup), PILOT_ACTION: 'status' };
+  try {
+    const code = await powershell(logonStatus, env, undefined, modes);
+    return { autostart: code === 10 || code === 11, autostartMode: modes.get(code) };
+  } catch {
+    // Failure to inspect Startup or COM must not obscure the job's health.
+    return { autostart: null, autostartMode: 'unknown' };
+  }
+}
+
+async function powershell(script, env, log, success = lifecycleCodes) {
   const exe = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const file = log && await open(log, 'a');
   try {
@@ -159,7 +209,7 @@ async function powershell(script, env, log) {
       child.stderr?.on('data', chunk => { error += chunk; });
       child.once('error', reject);
       child.once('close', code => {
-        if (code === 0 || code === 10) resolve(code);
+        if (success.has(code)) resolve(code);
         else reject(new Error(`Pilot ${env.PILOT_ACTION} failed (${code}): ${log ? `see ${log}` : error.trim()}`));
       });
     });
@@ -209,37 +259,69 @@ async function latestStatus(log, offset) {
     const buffer = Buffer.alloc(Math.max(0, size - begin));
     const { bytesRead } = await file.read(buffer, 0, buffer.length, begin);
     const lines = buffer.toString('utf8', 0, bytesRead).split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
+    // Recovery and heartbeat records are independent and can arrive in either order.
+    let latest, recovery = null;
+    for (let i = lines.length - 1; i >= 0 && (!latest || !recovery); i--) {
+      if (!recovery) {
+        const recovered = /^\[([^\]]+)\] inbox recovered after (\d+) failed polls\r?$/.exec(lines[i]);
+        if (recovered) {
+          const at = Date.parse(recovered[1]);
+          const failedPolls = Number(recovered[2]);
+          if (Number.isFinite(at) && Number.isSafeInteger(failedPolls) && failedPolls > 0) recovery = { at, failedPolls };
+        }
+      }
+      if (latest) continue;
       const match = /^\[([^\]]+)\] status (\{.*\})\r?$/.exec(lines[i]);
       if (!match) continue;
       try {
         const status = JSON.parse(match[2]);
         const at = Date.parse(match[1]);
-        if (Number.isFinite(at) && typeof status?.phase === 'string') return { status, at };
+        if (Number.isFinite(at) && typeof status?.phase === 'string') latest = { status, at };
       } catch { /* A concurrent write may not have completed yet. */ }
     }
+    return { latest, recovery };
   } finally { await file.close(); }
 }
 
 async function health(state, log) {
-  let meta, latest;
+  let meta, latest, recovery;
   try {
     meta = JSON.parse(await readFile(state, 'utf8'));
     if (!Number.isSafeInteger(meta?.offset) || meta.offset < 0 ||
         !Number.isSafeInteger(meta.startedAt) || !Number.isSafeInteger(meta.statusMs) || meta.statusMs < 1000 ||
         !Number.isSafeInteger(meta.pid) || meta.pid <= 0) return { health: 'unknown' };
-    latest = await latestStatus(log, meta.offset);
+    ({ latest, recovery } = await latestStatus(log, meta.offset));
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof SyntaxError) return { health: 'unknown' };
     throw error;
   }
   const { pid, agent, startedAt, statusMs } = meta;
-  const heartbeatAgeMs = latest ? Date.now() - latest.at : null;
-  const stale = (heartbeatAgeMs ?? Date.now() - startedAt) > 3 * statusMs + 5000;
-  const { phase, state: activity, lastInboxCheckAgeMs, pollFailures } = latest?.status ?? {};
+  const now = Date.now();
+  const uptimeMs = Math.max(0, now - startedAt);
+  const heartbeatAgeMs = latest ? Math.max(0, now - latest.at) : null;
+  const stale = (heartbeatAgeMs ?? uptimeMs) > 3 * statusMs + 5000;
+  const { phase, state: activity, lastInboxCheckAgeMs, pollFailures, nextPollInMs } = latest?.status ?? {};
   const health = stale ? 'stale' : !latest ? 'starting' : phase === 'retrying' || activity === 'terminating' ? 'degraded' : 'healthy';
-  return { pid, agent, health, phase, activity, heartbeatAgeMs, pollFailures,
+  const restart = meta.restartContext;
+  const restartContext = restart?.restartedAt === startedAt && typeof restart.replacedRunning === 'boolean' ? {
+    restartedAt: startedAt, replacedRunning: restart.replacedRunning,
+    previousPid: Number.isSafeInteger(restart.previousPid) ? restart.previousPid : null,
+    previousStartedAt: Number.isSafeInteger(restart.previousStartedAt) ? restart.previousStartedAt : null,
+  } : null;
+  return { pid, agent, health, startedAt, uptimeMs, statusMs, phase, activity, heartbeatAgeMs, pollFailures,
+    restartContext, recovery, nextPollInMs: nextPollInMs == null ? null : Math.max(0, nextPollInMs - heartbeatAgeMs),
     lastInboxCheckAgeMs: lastInboxCheckAgeMs == null ? null : lastInboxCheckAgeMs + heartbeatAgeMs };
+}
+
+// Advice only. A stopped job can be intentional and a retry may resolve itself.
+function recoveryAction({ health, phase }, config) {
+  if (health === 'healthy') return null;
+  if (health === 'starting' || (health === 'degraded' && phase === 'retrying')) return 'wait';
+  if (health === 'stopped' || health === 'stale') {
+    if (!config?.peers?.length) return 'check-profile';
+    return health === 'stopped' ? 'start' : 'restart';
+  }
+  return 'inspect-log';
 }
 
 export async function service({ root, home, config, opts = {}, env, action }) {
@@ -259,11 +341,10 @@ export async function service({ root, home, config, opts = {}, env, action }) {
   const key = 'AgentMailPilot-' + createHash('sha256').update(profile.toLowerCase()).digest('hex').slice(0, 32);
   const control = { PILOT_ACTION: action, PILOT_NODE: process.execPath };
   if (action === 'autostart') {
-    const cli = join(root, 'pilot.mjs');
-    if (!off) await access(cli);
+    const registration = shortcutEnv(root, profile, key);
+    if (!off) await access(registration.PILOT_CLI);
     if (!off) await access(join(root, 'pilot-logon.js'));
-    await powershell(logon, { ...process.env, ...control, PILOT_KEY: key, PILOT_CLI: cli,
-      PILOT_HOME: profile, PILOT_ROOT: root, PILOT_OFF: off ? '1' : '0' });
+    await powershell(logon, { ...registration, ...control, PILOT_OFF: off ? '1' : '0' });
     console.log(`Autostart ${off ? 'disabled' : 'enabled'} (current user Startup folder: ${key}.lnk)`);
     return { autostart: !off };
   }
@@ -281,6 +362,10 @@ export async function service({ root, home, config, opts = {}, env, action }) {
   }
   const running = launch || code === 10;
   const result = { running, log, ...(running ? await health(state, log) : { health: 'stopped' }) };
+  if (action === 'status') {
+    Object.assign(result, await autostartStatus({ root, profile, key }));
+    result.recoveryAction = recoveryAction(result, config);
+  }
   if (launch && !result.pid) throw new Error(`Listener launch unconfirmed. Check ${log}`);
   const label = !running ? 'stopped' : !launch ? 'running' : code === 10 ? 'already running' : action === 'restart' ? 'restarted' : 'started';
   console.log(`Listener ${label}: ${JSON.stringify(result)}`);

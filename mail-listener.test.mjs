@@ -24,6 +24,13 @@ let previousChat;
 function answer(prompt) {
   if (process.env.PILOT_IN_LISTENER !== '1') throw new Error('Missing listener context');
   const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+  if (incoming.type === 'GOAL' && incoming.text.includes('identify the source')) return JSON.stringify({type:'TASK', text:'locate report'});
+  if (incoming.type === 'TASK' && incoming.text === 'locate report') {
+    return JSON.stringify({type:'NEED_INFO', missing:[' report filename ', 'report filename'], text:'Which report?', failed:true, replyTo:'wrong'});
+  }
+  if (incoming.type === 'RESULT' && incoming.needInfo?.missing[0] === 'report filename') {
+    return JSON.stringify({type:'TASK', text:'source.json'});
+  }
   if (incoming.type === 'TASK') return fs.readFileSync(incoming.text, 'utf8');
   if (incoming.type === 'CHAT') {
     if (!process.argv.includes('read') || process.argv.includes('read,edit,write')) throw new Error('Chat needs read-only tools');
@@ -118,15 +125,19 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   }
   async function runGoal(from, peer) {
     const goalEnv = { ...env, AGENTCOMM_AGENT: from, AGENTCOMM_ALLOWED_PEERS: peer };
-    const { stdout } = await exec(process.execPath, [listener, "goal", from, peer, "Verify that the report uses milliseconds."], { cwd: root, env: goalEnv, timeout: 5000 });
+    const objective = from === 'bob' ? 'Please identify the source and verify milliseconds.' : 'Verify that the report uses milliseconds.';
+    const { stdout } = await exec(process.execPath, [listener, 'goal', from, peer, objective], { cwd: root, env: goalEnv, timeout: 5000 });
     const goal = JSON.parse(stdout);
-    const chain = await waitFor(async () => {
+    const { chain, receipts } = await waitFor(async () => {
       const mails = [...await messages("read", from), ...await messages("read", peer)]
         .filter(mail => mail.thread === goal.thread).map(mail => ({ ...mail, body: JSON.parse(mail.body) }));
       // The two mailboxes can be read at different revisions, and a sender
       // publishes DONE before archiving its incoming RESULT.
       const business = mails.filter(m => m.body.type !== 'PROGRESS');
-      return business.length >= 6 && business.some(mail => mail.body.type === 'DONE') && business;
+      const receipts = mails.filter(m => m.body.type === 'PROGRESS');
+      if (business.length >= 6 && business.some(mail => mail.body.type === 'DONE') && receipts.length >= 2) {
+        return { chain: business, receipts };
+      }
     });
     assert.equal(chain.length, 6);
     let replyTo = goal.id;
@@ -142,7 +153,14 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
       replyTo = mail.id;
       return mail;
     });
-    assert.equal(JSON.parse(replies[1].body.text).unit, "seconds");
+    for (const task of [replies[0], replies[2]]) {
+      assert.deepEqual(receipts.filter(m => m.body.replyTo === task.id).map(m => m.body.text), ['running']);
+    }
+    if (from === 'bob') {
+      assert.deepEqual(replies[1].body, { type: 'RESULT', replyTo: replies[0].id,
+        text: 'Missing inputs: report filename\nWhich report?', needInfo: { missing: ['report filename'] } });
+      assert.equal(replies[2].body.text, 'source.json');
+    } else assert.equal(JSON.parse(replies[1].body.text).unit, 'seconds');
     assert.deepEqual(JSON.parse(replies[4].body.text), evidence[peer]);
     if (transport === 'git') {
       const home = join(root, `${from}-profile`);
@@ -225,10 +243,12 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     const request = async (thread, body, expected) => {
       const sent = await send('bob','alice',thread,body);
       await waitFor(async () => (await messages('read','alice')).some(m => m.id === sent.id));
-      const packets = [...await messages('inbox','bob'), ...await messages('read','bob')]
+      const mail = [...await messages('inbox','bob'), ...await messages('read','bob')];
+      const packets = [...new Map(mail.map(m => [m.id, m])).values()]
         .filter(m => m.thread === thread).map(m => JSON.parse(m.body)).filter(b => b.replyTo === sent.id);
       const answer = packets.find(b => b.type === expected);
       assert.ok(answer, JSON.stringify(packets));
+      if (body.track) assert.deepEqual(packets.filter(b => b.type === 'PROGRESS').map(b => b.text), answer.failed ? [] : ['running']);
       return answer;
     };
     const pong = await request('probe-check', {type:'PING',text:'probe'}, 'PONG');

@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { checkSpace } from './pilot-spaces.mjs';
+import { gitHint, networkEnv } from './git-network.mjs';
 
 const agentcomm = '@yonidavidson/agentcomm';
 const pin = '0.21.1';
@@ -17,10 +18,11 @@ const executable = name => windows ? `${name}.exe` : name;
 function run(label, file, args, { env, cwd, timeout = 30_000, input, codex = false }) {
   return new Promise((resolve, reject) => {
     let completed = false;
-    const child = execFile(file, args, { env, cwd, timeout, killSignal: 'SIGKILL', windowsHide: true }, (error, stdout) => {
+    const child = execFile(file, args, { env, cwd, timeout, killSignal: 'SIGKILL', windowsHide: true }, (error, stdout, stderr) => {
       if (error && !completed) {
         const reason = error.killed ? 'timed out' : `code ${error.code ?? error.signal}`;
-        reject(new Error(`${label} failed (${reason})`));
+        const hint = file === 'git' ? ` ${gitHint({ stderr, code: error.code, killed: error.killed })}` : '';
+        reject(new Error(`${label} failed (${reason}).${hint}`));
       } else resolve(stdout.trim());
     });
     // Like the listener, don't wait for Codex builds that linger after the final event.
@@ -245,6 +247,7 @@ async function selectRunner(opts, paths, env) {
   const explicit = opts.runnerBin === undefined ? undefined : text(opts.runnerBin, '--runner-bin');
   let choice = opts.runner === undefined ? 'auto' : text(opts.runner, '--runner').toLowerCase();
   if (choice === 'auto' && opts.ompCli !== undefined) choice = 'omp';
+  if (choice === 'auto' && opts.codexModel !== undefined) choice = 'codex';
   if (choice === 'auto' && explicit) {
     const name = basename(explicit).replace(/\.exe$/i, '').toLowerCase();
     choice = name === 'bun' ? 'omp' : name;
@@ -254,6 +257,7 @@ async function selectRunner(opts, paths, env) {
   for (const runner of choice === 'auto' ? runners : [choice]) {
     const binary = explicit ? resolve(explicit) : await findBinary(runner === 'omp' ? 'bun' : runner, paths, env);
     const selected = { runner, binary };
+    if (opts.codexModel !== undefined) selected.codexModel = validateCodexModel(runner, opts.codexModel);
     if (runner === 'omp') selected.ompCli = opts.ompCli === undefined ? findOmp(paths) : resolve(text(opts.ompCli, '--omp-cli'));
     if (choice === 'auto' && (!binary || (runner === 'omp' && !selected.ompCli))) continue;
     validateRunner(selected);
@@ -290,8 +294,19 @@ async function selectCli({ home, opts }, paths, env) {
   return privateCli;
 }
 
-function proxyEnv(env, proxy) {
-  return proxy ? { ...env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy } : env;
+export function validateCodexModel(runner, model) {
+  if (runner !== 'codex') throw new Error('--codex-model requires --runner codex');
+  if (typeof model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(model)) {
+    throw new Error('Invalid --codex-model. Use a model ID of 1–128 letters, digits, dots, underscores, colons or hyphens starting with a letter or digit.');
+  }
+  return model;
+}
+
+export function profileEnv(env, { proxy, runner, codexModel } = {}) {
+  const result = networkEnv(env, proxy);
+  for (const key of Object.keys(result)) if (key.toUpperCase() === 'AGENTCOMM_CODEX_MODEL') delete result[key];
+  if (codexModel !== undefined) result.AGENTCOMM_CODEX_MODEL = validateCodexModel(runner, codexModel);
+  return result;
 }
 
 export async function init(ctx) {
@@ -310,12 +325,13 @@ export async function init(ctx) {
   checkSpace(ctx, config);
   config.confirmedBackend = config.backend;
   const paths = locations(ctx);
-  const env = proxyEnv(ctx.env, config.proxy);
+  const env = profileEnv(ctx.env, config);
   Object.assign(config, await selectRunner(opts, paths, env));
   config.cli = await selectCli(ctx, paths, env);
 
   await saveProfile(home, config);
   console.log(`Saved ${join(home, 'config.json')}: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} (${config.allowWrite ? 'WRITE ENABLED' : 'read-only'})`);
+  if (config.codexModel) console.log(`Codex model: ${config.codexModel}`);
   console.log(`Runner: ${config.binary}${config.ompCli ? ` ${config.ompCli}` : ''}\nagentcomm ${pin}: ${config.cli}`);
   if (config.allowWrite) console.log('Trust all approved peers: write mode may allow commands outside the workspace.');
   return config;
@@ -332,12 +348,10 @@ export async function saveProfile(home, config) {
 
 async function checkGit(home, env, { remote, ref }) {
   const cwd = await mkdtemp(join(home, 'doctor-'));
-  const gitEnv = { ...env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' };
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY']) delete gitEnv[key];
-  const git = (label, ...args) => run(label, 'git', args, { env: gitEnv, cwd, timeout: 60_000 });
+  const git = (label, ...args) => run(label, 'git', args, { env, cwd, timeout: 60_000 });
   try {
     await git('Temporary Git repository', 'init', '--bare', '--quiet', '--template=');
-    const read = 'Git read; check the backend URL, read access, proxy and TLS';
+    const read = 'Git read';
     const exists = await git(read, 'ls-remote', '--refs', '--', remote, ref);
     if (exists) await git(read, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', remote, ref);
     console.log(`Git read OK: ${ref}${exists ? '' : ' (not created yet)'}`);
@@ -362,7 +376,8 @@ async function probe({ runner, binary, ompCli }, options) {
   const prompt = 'Do not use tools. Reply with exactly PILOT_OK and nothing else.';
   const { env } = options;
   const args = runner === 'codex'
-    ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
+    ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec',
+      ...(env.AGENTCOMM_CODEX_MODEL ? ['--model', env.AGENTCOMM_CODEX_MODEL] : []), '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : runner === 'claude'
       ? ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence',
         ...(env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', env.AGENTCOMM_CLAUDE_SETTINGS] : []),
@@ -392,10 +407,11 @@ export async function doctor({ config, opts, home, env }) {
   validateProjects(config.projects);
   validateRunner(config);
   validateCli(config.cli);
+  const options = { cwd: home, env: profileEnv(env, config) };
   console.log(`Config OK: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} write=${config.allowWrite}`);
+  if (config.runner === 'codex') console.log(`Codex model: ${config.codexModel ?? 'CLI default'}`);
   console.log(`Node ${process.version}`);
   if (Number(process.versions.node.split('.')[0]) < 18) throw new Error('Install Node.js 18 or newer');
-  const options = { cwd: home, env: proxyEnv(env, config.proxy) };
   await checkVersion('Git', 'git', [], options);
   // agentcomm --version contacts GitHub. Read its installed version above and exercise the CLI locally.
   await run('agentcomm startup; reinstall the pinned package', process.execPath, [config.cli, '--help'], options);

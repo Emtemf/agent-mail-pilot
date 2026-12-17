@@ -134,7 +134,11 @@ Try the [two-computer trial](#two-computer-trial) to verify automatic follow-ups
 
 `queued` confirms submission. The coordinator can request more evidence before accepting the result as `DONE` or explaining why work is `BLOCKED`.
 
-`--wait` and `watch` show `received` and `running` receipts when available. Each expires after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+`NEED_INFO` means the peer identified missing inputs. `watch` shows the count while the coordinator supplies details or follows up on the same thread. Keep the request ID and wait for a final result without resubmitting.
+
+`--wait` and `watch` show `running` and still recognize `received` from older peers. A single start receipt saves one Git write per tracked run. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+
+In `status`, `autostartMode` checks only Pilot shortcuts, excluding separate scheduled tasks. `silent` indicates hidden launch and `needs-update` means the shortcut needs refreshing. `recovery` reports recent inbox recovery during this run. `recoveryAction` suggests a next step without restarting the listener.
 
 ### Use one mailbox for several projects
 
@@ -175,6 +179,7 @@ Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. 
 | `status` | Show the mailbox, approvals, chat setting, listener health and log location. |
 | `stop`, `start`, `restart` | Control this listener. Pending mail stays on the backend while stopped. |
 | `autostart`, `autostart --off` | Enable or disable silent launch at Windows sign-in for this user. Run `autostart` again to update an old shortcut. Requires Windows Script Host and paths without `%`. Skip if a scheduled task already starts the listener. |
+| `model --codex-model NAME`, `model --off` | Stop the space before choosing a Codex model or restoring its default. Then run `doctor` and `start`. For a new space add `--codex-model NAME` to `join`. Standalone routes use `codexModel`. |
 | `instructions`, `instructions --off` | Add or remove optional project guidance in `AGENTS.md` (`CLAUDE.md` for Claude). Keep the block local because it includes paths. Restart the interactive agent to reload it. |
 | `update` | Fast-forward the checkout. Review changes before `restart`. |
 | `leave` | Disable autostart, stop the listener, remove managed guidance and archive the configuration. Private data including pending replies, shared mail and your model CLI remain. |

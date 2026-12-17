@@ -133,7 +133,11 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 `queued` 表示已排队。协调者收到证据后可以继续追问。核对通过时返回 `DONE`，无法继续时返回 `BLOCKED`。
 
-`--wait` 和 `watch` 会显示收到的 `received`、`running` 进度回执。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
+`NEED_INFO` 表示对方列出了缺少的信息。`watch` 显示缺项数，协调者会在原线程补充或追问。保留原请求编号，等待最终结果，不要重复提交。
+
+`--wait` 和 `watch` 显示 `running` 进度，兼容旧版的 `received`。新版每次执行只发一条开始回执，少一次 Git 写入。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
+
+`status` 的 `autostartMode` 只检查 Pilot 管理的快捷方式，不包含独立计划任务。`silent` 表示静默启动，`needs-update` 表示需重建快捷方式。`recovery` 显示本次启动后近期日志中的收信恢复记录，`recoveryAction` 给出建议，不会自动重启。
 
 ### 用一个邮箱访问多个项目
 
@@ -174,6 +178,7 @@ node pilot.mjs status
 | `status` | 查看本机邮箱、允许的成员、聊天状态、监听器健康状态和日志路径。 |
 | `stop`、`start`、`restart` | 停止、启动或重启本机监听器。停机期间来信保留在通信仓。 |
 | `autostart`、`autostart --off` | 开启或取消当前用户登录 Windows 时静默启动。旧版快捷方式需重新运行一次 `autostart`。需要 Windows Script Host，路径不能含 `%`。已有独立计划任务时不要重复开启。 |
+| `model --codex-model NAME`、`model --off` | 停止该空间后指定 Codex 模型或恢复默认，再运行 `doctor` 和 `start`。首次 `join` 可直接加 `--codex-model NAME`。独立路由配置使用 `codexModel`。 |
 | `instructions`、`instructions --off` | 按需在项目 `AGENTS.md`（Claude 使用 `CLAUDE.md`）中添加或移除协作说明。说明含本机路径，请勿提交。重启交互式 Agent 以重新载入。 |
 | `update` | 快进更新本地仓库，审阅变更后用 `restart` 重启。 |
 | `leave` | 关闭自启、停止监听、移除托管的项目说明并归档配置。保留待发回复等本机数据、共享邮件和模型 CLI。 |

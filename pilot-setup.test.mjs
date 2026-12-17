@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { configureProjects, doctor, init } from './pilot-setup.mjs';
+import { gitHint, networkEnv } from './git-network.mjs';
 
 async function profile(t) {
   const root = await mkdtemp(join(tmpdir(), 'pilot setup-'));
@@ -30,6 +31,37 @@ async function profile(t) {
   return { root, home, opts, env, cli };
 }
 
+test('an explicit proxy replaces all inherited variants without disabling Git configuration or credentials', () => {
+  const env = Object.freeze({ GIT_TERMINAL_PROMPT: '1', Gcm_Interactive: 'Always', GIT_DIR: 'foreign',
+    GIT_INDEX_FILE: 'foreign', Git_Work_Tree: 'foreign', GIT_CONFIG_SYSTEM: 'system', GIT_CONFIG_GLOBAL: 'global',
+    http_proxy: 'old', Https_Proxy: 'old', ALL_PROXY: 'old', no_proxy: '*', GIT_SSL_CAINFO: 'trust-store' });
+  const proxy = 'http://127.0.0.1:7890';
+  const actual = networkEnv(env, proxy);
+  assert.deepEqual(actual, { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never', GIT_CONFIG_SYSTEM: 'system',
+    GIT_CONFIG_GLOBAL: 'global', GIT_SSL_CAINFO: 'trust-store', HTTP_PROXY: proxy, HTTPS_PROXY: proxy,
+    http_proxy: proxy, https_proxy: proxy, NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' });
+  const inherited = networkEnv(env);
+  assert.equal(inherited.http_proxy, 'old');
+  assert.equal(inherited.no_proxy, '*');
+  assert.equal(inherited.GIT_DIR, undefined);
+});
+
+test('Git diagnostics give specific remedies without printing untrusted child output', () => {
+  const privateData = 'https://user:SECRET@host.invalid/repo?token=PRIVATE\nAuthorization: Bearer TOKEN';
+  for (const [reason, remedy] of [
+    ['schannel: failed to initialize security context', /OpenSSL.*verification enabled/],
+    ['SSL certificate problem', /trusted CA/], ['Failed to connect to proxy', /proxy address/],
+    ['Authentication failed', /Credential Manager/], ['protected branch hook declined', /branch protection/],
+    ['Could not resolve host', /DNS/], ['Connection timed out', /firewall/], ['unknown', /doctor/],
+  ]) {
+    const hint = gitHint({ message: privateData, stderr: Buffer.from(`${reason} ${privateData}`) });
+    assert.match(hint, remedy);
+    assert.doesNotMatch(hint, /SECRET|host\.invalid|PRIVATE|TOKEN|Bearer|https:|\n/);
+  }
+  assert.match(gitHint(new Error('Permission denied (publickey)')), /SSH key/);
+  assert.match(gitHint('HTTP/2 stream was not closed cleanly'), /HTTP\/1\.1/);
+});
+
 test('failed reconfiguration preserves the complete profile, including write policy and the pinned CLI', async t => {
   const ctx = await profile(t);
   const file = join(ctx.home, 'config.json');
@@ -43,6 +75,8 @@ test('failed reconfiguration preserves the complete profile, including write pol
     { workspace: ctx.cli }, { allowWrite: 'yes' }, { runner: 'unknown' }, { runnerBin: ctx.root },
     { runner: 'omp', ompCli: join(ctx.root, 'missing.js') }, { proxy: 'http://name:pass@localhost' },
     { backend: 'git+https://example.org/mail?branch=../bad' }, { backend: 'git+https://example.org/mail?token=private' },
+    { codexModel: 'model --unsafe' }, { codexModel: '--flag' }, { codexModel: null }, { codexModel: 'model\n' },
+    { codexModel: 'a'.repeat(129) }, { codexModel: 'gpt-5.1', runner: 'claude' },
   ]) await assert.rejects(init({ ...ctx, opts: { ...ctx.opts, ...patch } }));
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), config);
   const next = await init({ ...ctx, opts: { ...ctx.opts, peers: ['other'], allowWrite: true, cli: ctx.cli } });
@@ -56,6 +90,8 @@ test('doctor checks the installed package and configured runner rather than find
   const config = await init(ctx);
   await assert.rejects(doctor({ ...ctx, config: { ...config, binary: join(ctx.root, 'gone') } }), /runner-bin/);
   await assert.rejects(doctor({ ...ctx, config: { ...config, allowWrite: 'false' } }), /allowWrite/);
+  await assert.rejects(doctor({ ...ctx, config: { ...config, codexModel: 'invalid model' } }), /--codex-model/);
+  await assert.rejects(doctor({ ...ctx, config: { ...config, runner: 'claude', codexModel: 'gpt-5' } }), /--runner codex/);
   await writeFile(join(dirname(config.cli), '../package.json'), JSON.stringify({ name: '@yonidavidson/agentcomm', version: '0.21.2' }));
   await assert.rejects(doctor({ ...ctx, config }), /0\.21\.1/);
   await assert.rejects(init({ ...ctx, opts: { ...ctx.opts, cli: ctx.cli } }), /0\.21\.1/);
@@ -92,6 +128,31 @@ test('approval pins the target directory and doctor detects a redirected project
   await assert.rejects(doctor({ ...ctx, config }), /canonical directory/);
 });
 
+test('doctor probes the saved Codex model and falls back to the CLI default without inheriting another model', async t => {
+  const ctx = await profile(t);
+  execFileSync('git', ['init', '--bare', '--quiet', '--template=', join(ctx.root, 'mail.git')], { env: ctx.env });
+  ctx.opts.codexModel = 'gpt-5.1-codex';
+  ctx.opts.proxy = 'http://127.0.0.1:7890';
+  const config = await init(ctx);
+  assert.equal(JSON.parse(await readFile(join(ctx.home, 'config.json'), 'utf8')).codexModel, ctx.opts.codexModel);
+  // Node runs the workspace's `exec` script as a local Codex fixture.
+  await writeFile(join(config.workspace, 'exec'), `
+    const args = process.argv.slice(2);
+    const { AGENTCOMM_CODEX_MODEL, EXPECT_MODEL, HTTPS_PROXY, GIT_DIR } = process.env;
+    if (AGENTCOMM_CODEX_MODEL !== EXPECT_MODEL || HTTPS_PROXY !== 'http://127.0.0.1:7890' || GIT_DIR) process.exit(1);
+    if (args.filter(a => a === '--model').length !== Number(!!EXPECT_MODEL)) process.exit(2);
+    if (EXPECT_MODEL && args[args.indexOf('--model') + 1] !== EXPECT_MODEL) process.exit(3);
+    if (!args.includes('read-only') || args.at(-1) !== '-') process.exit(4);
+    console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'PILOT_OK' } }));
+    console.log(JSON.stringify({ type: 'turn.completed' }));
+  `);
+  const env = { ...ctx.env, AGENTCOMM_CODEX_MODEL: 'ambient', GIT_DIR: join(ctx.root, 'wrong'), HTTPS_PROXY: 'wrong' };
+  const opts = { model: true };
+  await doctor({ ...ctx, opts, config, env: { ...env, EXPECT_MODEL: ctx.opts.codexModel } });
+  delete config.codexModel;
+  await doctor({ ...ctx, opts, config, env });
+});
+
 test('doctor dry-runs first and subsequent deliveries without updating refs or implicitly running a model', async t => {
   const ctx = await profile(t);
   const repo = join(ctx.root, 'test.git');
@@ -111,6 +172,10 @@ test('doctor dry-runs first and subsequent deliveries without updating refs or i
   assert.equal(git('for-each-ref'), before);
   assert.deepEqual((await readdir(ctx.home)).sort(), ['config.json', 'tools']);
   await rm(repo, { recursive: true, force: true });
-  await assert.rejects(doctor({ ...ctx, config, opts: {} }), /Git read/);
+  await assert.rejects(doctor({ ...ctx, config, opts: {} }), error => {
+    assert.match(error.message, /Git read failed.*repository URL/i);
+    assert.doesNotMatch(error.message, /test\.git|file:\/\/|fatal:/);
+    return true;
+  });
   assert.deepEqual((await readdir(ctx.home)).sort(), ['config.json', 'tools']);
 });

@@ -64,6 +64,47 @@ test('project approvals are local, leave the default profile intact and can be r
   assert.deepEqual(await saved(), { ...original, projects: {} });
 });
 
+test('changing a stopped space model preserves approvals and isolates runtime settings from other spaces', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pilot model '));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const env = { ...process.env, LOCALAPPDATA: root, AGENTCOMM_CODEX_MODEL: 'ambient', HTTP_PROXY: 'ambient' };
+  const cli = join(root, 'publish.cjs');
+  await writeFile(cli, `
+    const { AGENTCOMM_AGENT: name, AGENTCOMM_CODEX_MODEL: model, HTTP_PROXY: proxy } = process.env;
+    if (process.argv.at(-1) !== [model || 'default', proxy].join(',')) process.exit(1);
+    console.log(JSON.stringify({ name, status: process.argv.at(-1) }));
+  `);
+  const original = { workspace: root, agent: 'alice', peers: ['bob'], projects: { qa: root }, runner: 'codex',
+    cli, backend: 'git+' + pathToFileURL(join(root, 'unused.git')).href, allowWrite: false, proxy: 'http://127.0.0.1:7890' };
+  const directory = space => join(root, '.agent-mail-pilot', 'spaces', space);
+  const file = space => join(directory(space), 'config.json');
+  const saved = async space => JSON.parse(await readFile(file(space), 'utf8'));
+  const run = (space, action, ...args) => exec(process.execPath, [pilot, action, '--space', space, ...args], { env });
+  for (const space of ['first', 'second']) {
+    await mkdir(directory(space), { recursive: true });
+    await writeFile(file(space), JSON.stringify(original));
+  }
+  const publish = async (space, model) => {
+    const description = `${model},${original.proxy}`;
+    const { stdout } = await run(space, 'publish', '--description', description);
+    assert.equal(JSON.parse(stdout).status, description);
+  };
+  await run('first', 'model', '--codex-model', 'gpt-5.1-codex');
+  await publish('first', 'gpt-5.1-codex');
+  await publish('second', 'default');
+  await assert.rejects(run('first', 'model', '--codex-model', 'invalid id'), /--codex-model/);
+  await assert.rejects(run('first', 'model', '--codex-model', 'other', '--off'), /--codex-model/);
+  assert.deepEqual(await saved('first'), { ...original, codexModel: 'gpt-5.1-codex' });
+  assert.deepEqual(await saved('second'), original);
+  await run('first', 'model', '--off');
+  await publish('first', 'default');
+  assert.deepEqual(await saved('first'), original);
+  await writeFile(file('first'), JSON.stringify({ ...original, codexModel: 'invalid id' }));
+  await assert.rejects(run('first', 'start'), /--codex-model/);
+  await run('first', 'model', '--codex-model', 'repaired');
+  await publish('first', 'repaired');
+});
+
 test('join reuses a listener, preserves approvals and pauses without peers', {skip: process.platform !== 'win32', timeout: 90000}, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pilot join '));
   const home = join(dir, 'profile');
@@ -83,10 +124,15 @@ test('join reuses a listener, preserves approvals and pauses without peers', {sk
   assert.ok(Date.parse(original.chatSince));
   assert.equal(await pid(),first);
   await assert.rejects(run('join','--agent','other'),/differs/);
+  await assert.rejects(run('model','--codex-model','gpt-5.1'),/Stop the listener/);
+  await assert.rejects(run('join','--codex-model','gpt-5.1'),/Stop the listener/);
   await assert.rejects(run('peers','--add','carol'),/Stop the listener/);
   await assert.rejects(run('projects'),/Stop the listener/);
   await assert.rejects(run('projects','--add','reports','--workspace',dir),/Stop the listener/);
   assert.deepEqual(await saved(),original);
+  await run('stop');
+  await run('join','--codex-model','gpt-5.1');
+  assert.deepEqual(await saved(), { ...original, codexModel: 'gpt-5.1' });
   await run('stop');
   await run('peers','--remove','bob');
   await assert.rejects(run('start'),/Paused/);

@@ -3,11 +3,13 @@ import { checkDirectory, checkSpace, discover, load, select } from './pilot-spac
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { gitHint } from './git-network.mjs';
+import { configureProjects, doctor, init, profileEnv, saveProfile, validateCodexModel, validateProjects } from './pilot-setup.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const usage = `node pilot.mjs <command> [--space NAME | --home <private profile directory>]
   spaces   List managed mailboxes. Use separate private repositories across trust boundaries.
-  join --agent NAME --peers NAME,... --workspace DIR [--runner codex|claude|omp] [--no-chat]
+  join --agent NAME --peers NAME,... --workspace DIR [--runner codex|claude|omp] [--codex-model MODEL] [--no-chat]
        --backend URI [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
   status | start | stop | restart | autostart [--off]   (add --all for managed spaces)
   leave
@@ -17,6 +19,7 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
   peers | publish --description TEXT
   While stopped: peers --add NAME | peers --remove NAME | chat [--off]
                  projects [--add ALIAS --workspace DIR | --remove ALIAS]
+                 model --codex-model MODEL | model --off (restore Codex CLI default)
   Maintenance: init (configure only), doctor [--model], test, start, stop, restart,
                autostart [--off], instructions [--off], update
 Use one profile per mailbox. Public buses retain messages. Peer probes use no model. Doctor --model and delegated work cost tokens.`;
@@ -38,10 +41,9 @@ function parse(argv) {
 }
 
 function environment(home, config) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(AGENTCOMM_|PILOT_PROJECTS$)/i.test(key)));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(AGENTCOMM_|PILOT_PROJECTS$)/i.test(key)));
+  const env = profileEnv(inherited, config);
   env.AGENTCOMM_NO_AUTO_HOOKS = '1';
-  env.GIT_TERMINAL_PROMPT = '0';
-  env.GCM_INTERACTIVE = 'Never';
   if (!config) return env;
   const c = config;
   Object.assign(env, { AGENTCOMM_AGENT: c.agent, AGENTCOMM_ALLOWED_PEERS: c.peers.join(','),
@@ -50,11 +52,6 @@ function environment(home, config) {
     AGENTCOMM_BACKEND: c.backend, AGENTCOMM_OUTBOX_DIR: join(home,'outbox'), AGENTCOMM_GIT_CACHE_DIR: join(home,'git-cache') });
   if (c.ompCli) env.AGENTCOMM_OMP_CLI = c.ompCli;
   if (c.chatSince) env.AGENTCOMM_CHAT_INTAKE_SINCE = c.chatSince;
-  if (c.proxy) {
-    for (const key of Object.keys(env)) if (/^(https?|all|no)_proxy$/i.test(key)) delete env[key];
-    env.HTTP_PROXY = env.HTTPS_PROXY = c.proxy;
-    env.NO_PROXY = 'localhost,127.0.0.1';
-  }
   return env;
 }
 
@@ -99,6 +96,10 @@ For pending requests use ${command} watch${scope} --thread THREAD --request ID w
 
 function checkRejoin(config, opts) {
   for (const [key, value] of Object.entries(opts)) {
+    if (key === 'codexModel') {
+      validateCodexModel(config.runner, value);
+      continue;
+    }
     if (key === 'home' || key === 'space') continue;
     let requested = value;
     let saved = key === 'runnerBin' ? config.binary : config[key];
@@ -114,7 +115,6 @@ function checkRejoin(config, opts) {
 }
 
 async function launch(ctx, service) {
-  const { validateProjects } = await import('./pilot-setup.mjs');
   ctx.env.PILOT_PROJECTS = JSON.stringify(validateProjects(ctx.config.projects));
   if (ctx.name) {
     checkSpace(ctx, ctx.config);
@@ -125,10 +125,21 @@ async function launch(ctx, service) {
   return service(ctx);
 }
 
+async function requireStopped(ctx, service) {
+  if (process.platform !== 'win32' && ['projects', 'model'].includes(ctx.action)) return;
+  if ((await service({ ...ctx, action: 'status' })).running) {
+    throw new Error('Stop the listener before changing the profile.');
+  }
+}
+
 async function configure(ctx, service) {
   const { config, action, opts, home } = ctx;
-  const { configureProjects, saveProfile } = await import('./pilot-setup.mjs');
-  if (action === 'projects') {
+  if (action === 'model') {
+    if (Boolean(opts.off) === (opts.codexModel !== undefined)) throw new Error('Use model --codex-model MODEL or model --off');
+    if (config.runner !== 'codex') throw new Error('The model command requires --runner codex');
+    if (opts.off) delete config.codexModel;
+    else config.codexModel = validateCodexModel(config.runner, opts.codexModel);
+  } else if (action === 'projects') {
     configureProjects(config, opts);
     if (ctx.name && opts.add) checkDirectory(config.projects[opts.add], home);
   } else if (action === 'peers') {
@@ -145,11 +156,9 @@ async function configure(ctx, service) {
     if (config.allowWrite) throw new Error('Chat intake requires a read-only profile');
     config.chatSince ??= new Date().toISOString();
   }
-  // Only Windows supports a managed background listener.
-  if ((process.platform === 'win32' || action !== 'projects') && (await service({ ...ctx, action: 'status' })).running) {
-    throw new Error('Stop the listener before managing approvals, projects or chat intake.');
-  }
+  await requireStopped(ctx, service);
   if (action !== 'projects' || opts.add || opts.remove) await saveProfile(home, config);
+  if (action === 'model') return console.log(`Codex model: ${config.codexModel ?? 'CLI default'}.`);
   if (action === 'projects') return console.log(`Approved project aliases: ${Object.keys(config.projects ?? {}).join(',') || 'none'}.`);
   console.log(`Saved approvals: ${config.peers.join(',') || 'none (paused)'}. Chat: ${config.chatSince || 'off'}.`);
 }
@@ -160,7 +169,8 @@ async function main() {
   if (opts.help || ['help','--help','-h'].includes(action)) return console.log(usage);
   if (process.env.PILOT_IN_LISTENER === '1') throw new Error('Nested Pilot commands are disabled inside listener runs.');
   const allowed = {
-    init: ['agent','peers','runner','runnerBin','ompCli','workspace','backend','proxy','allowWrite','cli'],
+    init: ['agent','peers','runner','runnerBin','ompCli','codexModel','workspace','backend','proxy','allowWrite','cli'],
+    model: ['codexModel','off'],
     peers: ['add','remove'], chat: ['off'],
     projects: ['add','remove','workspace'], probe: ['peer','project','timeoutMs','pollMs'],
     send: ['peer','text','objective','project','thread','wait','timeoutMs','pollMs'],
@@ -190,7 +200,8 @@ async function main() {
     return;
   }
   if (action === 'update') {
-    execFileSync('git',['pull','--ff-only'],{cwd:root,env:environment(),stdio:'inherit',timeout:90000});
+    try { execFileSync('git',['pull','--ff-only'],{cwd:root,env:environment(),stdio:'pipe',timeout:90000}); }
+    catch (error) { throw new Error(`Git update failed. ${gitHint(error)}`); }
     return console.log('Review changes, then restart your listener.');
   }
   if (action === 'spaces') {
@@ -211,7 +222,7 @@ async function dispatch(action, opts, args, {home, name}) {
     return (await import('./pilot-service.mjs')).service({root, home, opts, action});
   }
   const config = load({home});
-  const env = environment(home, config);
+  const env = environment(home, action === 'model' ? undefined : config);
   if (config && !['status','leave','test'].includes(action) && !opts.off) {
     if (config.confirmedBackend && config.confirmedBackend !== config.backend) {
       throw new Error('Backend changed. Use a new profile instead of redirecting existing history.');
@@ -222,41 +233,49 @@ async function dispatch(action, opts, args, {home, name}) {
       }
       checkRejoin(config, opts);
       config.confirmedBackend = config.backend;
-      await (await import('./pilot-setup.mjs')).saveProfile(home, config);
+      await saveProfile(home, config);
     }
   }
   const ctx = {root,home,name,config,opts,args,env,action};
   if (action === 'init' || action === 'join') {
     if (action === 'join' && process.platform !== 'win32') throw new Error('Background join requires Windows');
+    const changeModel = config && opts.codexModel !== undefined && opts.codexModel !== config.codexModel;
     if (config) {
       if (action === 'init') throw new Error('Profile already configured. Use join to resume or a separate --home.');
       checkRejoin(config, opts);
+      if (changeModel) {
+        await requireStopped(ctx, (await import('./pilot-service.mjs')).service);
+        config.codexModel = opts.codexModel;
+        ctx.env = environment(home, config);
+      }
     } else {
       mkdirSync(home, {recursive:true,mode:0o700});
       if (name) {
         if (readdirSync(home).some(path => /^config\.removed-/.test(path))) throw new Error('Archived space. Choose a fresh --space name.');
         if (opts.workspace) opts.workspace = checkDirectory(opts.workspace, home);
       }
-      ctx.config = await (await import('./pilot-setup.mjs')).init(ctx);
+      ctx.config = await init(ctx);
       if (action === 'init') return;
       ctx.env = environment(home, ctx.config);
     }
-    await (await import('./pilot-setup.mjs')).doctor(ctx);
+    await doctor(ctx);
+    if (changeModel) await saveProfile(home, config);
     const { service } = await import('./pilot-service.mjs');
     return launch({ ...ctx, action: 'start' }, service);
   }
   if (!config) throw new Error(`Run join first. No configuration in ${home}`);
-  if (action === 'doctor') return (await import('./pilot-setup.mjs')).doctor(ctx);
+  if (action === 'doctor') return doctor(ctx);
   if (action === 'test') {
     execFileSync(process.execPath,['--test','mail-listener.test.mjs','recovery.test.mjs'],{cwd:root,env,stdio:'inherit',timeout:240000});
     return console.log('Local file and Git collaboration passed (fixture runners, no remote messages or model calls).');
   }
   if (action === 'instructions') return instructions(ctx);
   if (action === 'publish') return (await import('./pilot-mail.mjs')).mail({...ctx,action:'capability',args:['publish']});
-  if (['projects','chat'].includes(action) || opts.add || opts.remove) return configure(ctx, (await import('./pilot-service.mjs')).service);
+  if (['projects','chat','model'].includes(action) || opts.add || opts.remove) return configure(ctx, (await import('./pilot-service.mjs')).service);
   if (['peers','probe','send','watch'].includes(action)) return (await import('./pilot-mail.mjs')).mail(ctx);
   if (['start','restart','autostart'].includes(action) && !opts.off && !config.peers.length) throw new Error('Paused. Use peers --add NAME before starting.');
   if (action === 'status') console.log(`Space: ${name ?? 'custom'}; Mailbox: ${config.agent}; peers: ${config.peers.join(',') || 'none (paused)'}; chat: ${config.chatSince || 'off'}; backend: ${config.backend}`);
+  if (action === 'status' && config.runner === 'codex') console.log(`Codex model: ${config.codexModel ?? 'CLI default'}`);
   const {service} = await import('./pilot-service.mjs');
   if (['start','restart'].includes(action)) return launch(ctx, service);
   if (['status','autostart'].includes(action)) return service(ctx);

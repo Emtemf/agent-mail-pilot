@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
 import { goalChain } from './goal-chain.mjs';
+import { gitHint } from './git-network.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -159,6 +160,11 @@ function trace(snapshot, agent, thread, seed, request) {
   const state = latest === goal ? 'queued' : latest.envelope.type;
   const receipt = { id, thread, coordinator, peer, state, messageId: latest.id };
   if (state === 'TASK') return pending(receipt, latest, progress);
+  if (state === 'RESULT' && latest.envelope.failed !== true) {
+    const missing = latest.envelope.needInfo?.missing;
+    // Mail can contain sensitive data and control characters. Report only the count.
+    if (Array.isArray(missing) && missing.length && missing.every(hasText)) receipt.missingCount = missing.length;
+  }
   if (terminal(state)) receipt.text = latest.envelope.text;
   return receipt;
 }
@@ -194,6 +200,7 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
       const result = trace(snapshot, agent, thread, seed, request);
       // Refresh the expiry when a new receipt arrives, even at the same stage.
       if (!previous || previous.state !== result?.state || previous.progress?.stage !== result?.progress?.stage ||
+          previous.missingCount !== result?.missingCount ||
           previous.progress?.expires !== result?.progress?.expires) {
         parentPort.postMessage(result ?? { thread, state: 'waiting for an approved GOAL or CHAT' });
         previous = result ?? {};
@@ -210,8 +217,10 @@ if (workerData?.pilotMailbox) {
   catch (error) {
     // SDK errors can include authenticated remote URLs. Only relay our own
     // protocol diagnostics, not arbitrary Git output or mailbox contents.
-    const reason = /^(Conflicting |Ambiguous GOAL )/.test(error.message) ? error.message :
-      'Mailbox offline or unreadable. Check the configured backend, agentcomm installation, access and proxy.';
+    const diagnostic = /^(Conflicting (?:message ID|replies)|Ambiguous GOAL) in [A-Za-z0-9_-]+; refusing to infer completion$/.test(error.message);
+    const reason = diagnostic ? error.message : 'Mailbox offline or unreadable. ' +
+      (process.env.AGENTCOMM_BACKEND.startsWith('git+') ? gitHint(error) :
+        'Check the configured backend, agentcomm installation, access and proxy.');
     parentPort.postMessage({ error: reason });
   }
 }
@@ -233,7 +242,8 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs }) {
   let current = seed, lastStatus, expiry;
   const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
   const status = () => {
-    const { state = 'checking mailbox', progress } = current ?? {};
+    const { state = 'checking mailbox', progress, missingCount } = current ?? {};
+    if (missingCount) return `${state} (NEED_INFO, ${missingCount} missing input${missingCount === 1 ? '' : 's'}, awaiting coordinator follow-up)`;
     return progress?.expires > Date.now() ? `${state} (${progress.stage})` : state;
   };
   const report = (heartbeat = false) => {

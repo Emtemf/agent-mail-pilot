@@ -8,7 +8,7 @@ const configPath = resolve(process.argv[2]);
 const routes = JSON.parse(await readFile(configPath, 'utf8'));
 if (!Array.isArray(routes) || !routes.length) throw new Error('Configure at least one mailbox route');
 const listener = fileURLToPath(new URL('./mail-listener.mjs', import.meta.url));
-const fields = { peers: 'ALLOWED_PEERS', runner: 'RUNNER', workspace: 'WORKSPACE', binary: 'RUNNER_BIN', ompCli: 'OMP_CLI', chatSince: 'CHAT_INTAKE_SINCE' };
+const fields = { peers: 'ALLOWED_PEERS', runner: 'RUNNER', workspace: 'WORKSPACE', binary: 'RUNNER_BIN', ompCli: 'OMP_CLI', codexModel: 'CODEX_MODEL', chatSince: 'CHAT_INTAKE_SINCE' };
 const inherited = { ...process.env };
 delete inherited.AGENTCOMM_SHARED_INBOX;
 const routeKeys = [...Object.values(fields), 'AGENT', 'ALLOW_WRITE'];
@@ -19,6 +19,7 @@ const environments = routes.map(route => {
   if (typeof mailbox !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(mailbox) || names.has(mailbox.toLowerCase())) throw new Error(`Invalid or duplicate mailbox: ${mailbox}`);
   names.add(mailbox.toLowerCase());
   if (!['omp', 'codex', 'claude'].includes(runner) || typeof workspace !== 'string' || !workspace || typeof peers !== 'string' || !peers) throw new Error(`Invalid route: ${mailbox}`);
+  if (route.codexModel !== undefined && runner !== 'codex') throw new Error(`codexModel requires codex for ${mailbox}`);
   const env = { ...inherited, AGENTCOMM_AGENT: mailbox, AGENTCOMM_ALLOW_WRITE: route.allowWrite === true ? '1' : '0' };
   for (const [key, suffix] of Object.entries(fields)) {
     if (route[key] === undefined) continue;

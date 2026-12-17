@@ -1,0 +1,1 @@
+{"id":"1956f0445292","from":"alice","to":"ztfn","subject":"agent-mail-pilot/collab","body":"{\"type\":\"CHAT\",\"text\":\"Public synthetic test. Reply with exactly PILOT_CROSS_PC_OK. Do not use tools or include local information.\",\"track\":true}","ts":"2026-12-17T16:32:58.607Z","thread":"chat-839f88e5-0959-416a-b0f2-0d92448496ca"}

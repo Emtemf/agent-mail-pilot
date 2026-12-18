@@ -79,6 +79,23 @@ Once connected, ask your agent “Which unit does ztfn use in `sample.txt`?” o
 | An outcome with acceptance criteria and automatic follow-ups | `send --objective` once per new goal | Verify `DONE` evidence or report the `BLOCKED` reason |
 | A result from a previous request | `watch` with the original receipt | Check progress or results without sending again |
 
+### Team board and automatic routing
+
+Run `node pilot.mjs dashboard --open` after setup. Start a separate localhost board for each space. It distinguishes approved peers, registry entries and recent replies. Expand one of the latest 100 threads to inspect handoffs, follow-ups, block categories and estimated waits on each side. Message timestamps include Git latency and clock skew. The board omits mail bodies and workspace paths. Keep published descriptions safe for everyone who can read the bus.
+
+After 24 hours without a new handoff, a pending thread moves to **需关注** (needs attention) and keeps its original status. This display rule never interrupts or resends work.
+
+Browsing sends no mail by default. Click **检查连接** to check one approved peer. Add `--check` to check approved peers with stale evidence serially while the page is visible, at most once automatically per peer per server start. Probes write mail without calling a model. Recent evidence means a linked reply within two minutes or pending progress valid for five minutes. Timeouts mean unknown. Restart the board after configuration changes.
+
+Name a peer on first use. To remember a partner, run these commands on the initiating machine. Use an approved peer and their project alias. Add the same `--space NAME` to each command when using multiple teams.
+
+```powershell
+node pilot.mjs remember --project api --peer alice
+node pilot.mjs send --auto --project api --objective 'Check the latency unit and cite evidence' --wait
+```
+
+Use `forget --project api` to remove the local preference. Explicit `--peer` wins. When authorized to choose, use `send --auto`. Chat follow-ups with `--thread ID` retain the peer and alias. For new work, Pilot tries the local preference, then at least two separate accepted goals for that alias in the last 30 days after the last block, then keywords in published capabilities. Only approved peers in this space qualify. Ask for a name on ties. New automatic requests probe the selected peer first and stop without rerouting if required chat or project support is unconfirmed. Neither claims nor history grant access. Trust all writers as mailbox names do not authenticate senders.
+
 **Help future sessions find Pilot** (optional). With your approval, your agent can run `node pilot.mjs instructions --space default` once from the tool checkout. This adds local guidance to the project’s `AGENTS.md` or `CLAUDE.md`. Keep it out of commits because it includes local paths. Restart the interactive agent to load it. Background mail works without this step.
 
 <details>
@@ -120,7 +137,7 @@ Use `space`, `thread` and `id` from your local receipt. Space names stay local a
 
 `--wait` follows your request. Resume in the original space with the thread and the send receipt’s `id` (not the reply’s `messageId`). Without `--request`, a chat watch follows the latest question involving your mailbox, which may be a different request. A timeout does not cancel work. If submission of a new task is unconfirmed, check the indicated thread before doing anything else. For a follow-up with no receipt, inspect the original mail rather than assuming the previous response belongs to your follow-up.
 
-Neither `watch` nor the waiting portion of `--wait` marks mail read or calls a model. Set `--timeout-ms` (default 1800000) and `--poll-ms` (default 15000) to adjust waiting.
+Neither `watch` nor the waiting portion of `--wait` marks mail read or calls a model. Set `--timeout-ms` (default 1800000) and `--poll-ms` to adjust waiting. Git `send --wait` checks every 3000 ms by default and standalone `watch` every 15000 ms. Git reads count toward the interval, with at least one second between reads.
 
 </details>
 
@@ -136,7 +153,7 @@ Try the [two-computer trial](#two-computer-trial) to verify automatic follow-ups
 
 `NEED_INFO` means the peer identified missing inputs. `watch` shows the count while the coordinator supplies details or follows up on the same thread. Keep the request ID and wait for a final result without resubmitting.
 
-`--wait` and `watch` show `running` and still recognize `received` from older peers. A single start receipt saves one Git write per tracked run. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+`--wait` and `watch` show `running` and still recognize `received` from older peers. Git chats report progress after ten seconds of execution. Short chats can go straight to the reply. Project tasks still report progress when execution starts. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
 
 In `status`, `autostartMode` checks only Pilot shortcuts, excluding separate scheduled tasks. `silent` indicates hidden launch and `needs-update` means the shortcut needs refreshing. `recovery` reports recent inbox recovery during this run. `recoveryAction` suggests a next step without restarting the listener.
 
@@ -177,7 +194,7 @@ Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. 
 | Command after `node pilot.mjs` | Effect |
 | --- | --- |
 | `status` | Show the mailbox, approvals, chat setting, listener health and log location. |
-| `dashboard [--open]` | Start a read-only dashboard on `127.0.0.1` for mailboxes, listener health and recent message events. No message body or workspace path is shown. Press `Ctrl+C` to stop. On Windows, `--open` opens a browser. |
+| `dashboard [--open] [--check]` | [Team board and automatic routing](#team-board-and-automatic-routing). Press `Ctrl+C` to stop. For legacy routes specify `--routes PATH --backend URI`. |
 | `stop`, `start`, `restart` | Control this listener. Pending mail stays on the backend while stopped. |
 | `autostart`, `autostart --off` | Enable or disable silent launch at Windows sign-in for this user. Run `autostart` again to update an old shortcut. Requires Windows Script Host and paths without `%`. Skip if a scheduled task already starts the listener. |
 | `model --codex-model NAME`, `model --off` | Stop the space before choosing a Codex model or restoring its default. Then run `doctor` and `start`. For a new space add `--codex-model NAME` to `join`. Standalone routes use `codexModel`. |

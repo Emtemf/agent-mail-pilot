@@ -23,6 +23,8 @@ Once your teammate has approved the connection, their computer and listener just
 
 Each outer cell represents a teammate’s agent. Any two teammates who approve each other can start a task. **Pick one partner per task and keep each task in its own thread.** No need to ask the whole team.
 
+After joining, use `node pilot.mjs dashboard --open` to see who replied recently and where work is waiting. Pick a project partner once or [let your agent choose and follow up](./docs/guide.md#team-board-and-automatic-routing).
+
 ![Six agents share one Git mailbox. Frontend and backend check the API, frontend and QA check test coverage, and QA and backend reproduce an error independently.](./docs/pilot-team.png)
 
 ## How messages travel

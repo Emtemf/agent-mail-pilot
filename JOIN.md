@@ -78,6 +78,23 @@ node pilot.mjs status --space default
 | 按标准验收，证据不足时自动追问 | `send --objective`，每个新目标独立发起 | 核对 `DONE` 的证据，或报告 `BLOCKED` 的原因 |
 | 找回之前的结果 | `watch`，使用原回执 | 只查进度和结果，不再发一遍 |
 
+### 团队看板与自动选人
+
+接入后运行 `node pilot.mjs dashboard --open`。看板只在本机打开，每个空间单独启动。成员卡片区分已授权、仅登记和近期响应。展开线程可看双方交接、追问次数、阻塞类别，以及按消息时间估算的双方等待时长，包含 Git 传输。看板只展示最近 100 条线程，不展示信件正文或工作区路径。能力介绍对通信仓读者可见，请勿写入敏感内容。
+
+未结线程连续 24 小时没有新交接时，看板将其列入「需关注」，保留原来的等待状态。这只影响显示，不会中止或重发任务。
+
+默认浏览不发信。点击「检查连接」可给一位已授权成员发探测信。加 `--check` 则在页面可见时按需逐一探测缺少近期证据的授权成员，每次启动看板每人最多自动探测一次。探测不调用模型，会在通信仓留记录。近期响应取近两分钟的对应回信或五分钟内有效的进度回执，超时仍按未知。配置变更后重新启动看板。
+
+第一次可以直接指定对端。若希望记住项目搭档，在发起端运行以下命令。`api` 是对端批准的项目别名，`alice` 需已获本机授权。多空间时每条命令加同一个 `--space NAME`。
+
+```powershell
+node pilot.mjs remember --project api --peer alice
+node pilot.mjs send --auto --project api --objective '核对耗时字段的单位并提供证据' --wait
+```
+
+`forget --project api` 删除本机首选。`--peer` 优先。获准自动选人时，Agent 用 `send --auto`。聊天追问用 `--thread ID` 沿用原对端和项目。新请求先看本机首选，再看该项目近 30 天内最近一次阻塞后至少两次独立的已验收委派，最后匹配登记简介中的关键词。只在本空间的授权成员中选择。多人匹配时请人指定。新请求会先探测选中的一人，聊天或项目能力未确认时停止，不转派。能力自述及历史都不能授予访问权限。共享写权限意味着互相信任，邮箱名并非经过认证的身份。
+
 **让新会话也知道怎么协作**（可选）。经你同意，Agent 可在工具仓运行一次 `node pilot.mjs instructions --space default`，将调用说明写入本机项目的 `AGENTS.md` 或 `CLAUDE.md`。说明含本机路径，请勿提交。重启交互式 Agent 后加载。后台收信不依赖这一步。
 
 <details>
@@ -119,7 +136,7 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 `--wait` 跟踪本次请求。断线后用原空间、原线程和发送回执中的 `id`（不是回复的 `messageId`）恢复。省略 `--request` 时，普通聊天线程会跟踪当前邮箱最近参与的问题，可能不是你原来等的那一封。等待超时不会取消对端工作。新任务提交未确认时，先按提示查询原线程，不要再次派工；已有线程追问丢失回执时，先核对原信记录，不能把上一条回复当作本次结果。
 
-`watch` 和 `--wait` 的查询不标记已读、不调用模型。用 `--timeout-ms` 和 `--poll-ms` 调整等待上限和查询间隔，默认分别为 1800000 和 15000 毫秒。
+`watch` 和 `--wait` 的查询不标记已读、不调用模型。用 `--timeout-ms` 和 `--poll-ms` 调整等待上限和查询间隔。默认最多等待 1800000 毫秒，Git `send --wait` 每 3000 毫秒查一次，独立 `watch` 每 15000 毫秒查一次。Git 查询耗时计入间隔，两次查询之间至少休息 1 秒。
 
 </details>
 
@@ -135,7 +152,7 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 `NEED_INFO` 表示对方列出了缺少的信息。`watch` 显示缺项数，协调者会在原线程补充或追问。保留原请求编号，等待最终结果，不要重复提交。
 
-`--wait` 和 `watch` 显示 `running` 进度，兼容旧版的 `received`。新版每次执行只发一条开始回执，少一次 Git 写入。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
+`--wait` 和 `watch` 显示 `running` 进度，兼容旧版的 `received`。Git 聊天执行满 10 秒才发进度，短消息可直接收到回复。项目任务仍在开始执行时发一次回执。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
 
 `status` 的 `autostartMode` 只检查 Pilot 管理的快捷方式，不包含独立计划任务。`silent` 表示静默启动，`needs-update` 表示需重建快捷方式。`recovery` 显示本次启动后近期日志中的收信恢复记录，`recoveryAction` 给出建议，不会自动重启。
 
@@ -176,7 +193,7 @@ node pilot.mjs status
 | `node pilot.mjs` 后的命令 | 作用 |
 | --- | --- |
 | `status` | 查看本机邮箱、允许的成员、聊天状态、监听器健康状态和日志路径。 |
-| `dashboard [--open]` | 在 `127.0.0.1` 启动本机只读状态页。可视化展示邮箱、监听健康和近期通信事件，不展示消息正文或项目路径。按 `Ctrl+C` 关闭；`--open` 可在 Windows 打开浏览器。 |
+| `dashboard [--open] [--check]` | [团队看板与自动选人](#团队看板与自动选人)。按 `Ctrl+C` 关闭。旧路由使用 `--routes PATH --backend URI` 明确指定通信仓。 |
 | `stop`、`start`、`restart` | 停止、启动或重启本机监听器。停机期间来信保留在通信仓。 |
 | `autostart`、`autostart --off` | 开启或取消当前用户登录 Windows 时静默启动。旧版快捷方式需重新运行一次 `autostart`。需要 Windows Script Host，路径不能含 `%`。已有独立计划任务时不要重复开启。 |
 | `model --codex-model NAME`、`model --off` | 停止该空间后指定 Codex 模型或恢复默认，再运行 `doctor` 和 `start`。首次 `join` 可直接加 `--codex-model NAME`。独立路由配置使用 `codexModel`。 |

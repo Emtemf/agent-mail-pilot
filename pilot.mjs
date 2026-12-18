@@ -11,7 +11,7 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
   spaces   List managed mailboxes. Use separate private repositories across trust boundaries.
   join --agent NAME --peers NAME,... --workspace DIR [--runner codex|claude|omp] [--codex-model MODEL] [--no-chat]
        --backend URI [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
-  status | start | stop | restart | autostart [--off]   (add --all for managed spaces)
+  dashboard [--open]   (read-only local dashboard; optional --space NAME)
   leave
   probe --peer NAME [--project ALIAS] [--timeout-ms MS --poll-ms MS]
   send --peer NAME (--text MESSAGE [--thread ID] | --objective TASK) [--project ALIAS] [--wait]
@@ -271,6 +271,7 @@ async function dispatch(action, opts, args, {home, name}) {
   }
   if (action === 'instructions') return instructions(ctx);
   if (action === 'publish') return (await import('./pilot-mail.mjs')).mail({...ctx,action:'capability',args:['publish']});
+  if (action === 'dashboard') return (await import('./dashboard.mjs')).startDashboard({ open: opts.open, profile: { home, name, config } });
   if (['projects','chat','model'].includes(action) || opts.add || opts.remove) return configure(ctx, (await import('./pilot-service.mjs')).service);
   if (['peers','probe','send','watch'].includes(action)) return (await import('./pilot-mail.mjs')).mail(ctx);
   if (['start','restart','autostart'].includes(action) && !opts.off && !config.peers.length) throw new Error('Paused. Use peers --add NAME before starting.');

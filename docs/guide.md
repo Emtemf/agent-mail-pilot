@@ -177,6 +177,7 @@ Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. 
 | Command after `node pilot.mjs` | Effect |
 | --- | --- |
 | `status` | Show the mailbox, approvals, chat setting, listener health and log location. |
+| `dashboard [--open]` | Start a read-only dashboard on `127.0.0.1` for mailboxes, listener health and recent message events. No message body or workspace path is shown. Press `Ctrl+C` to stop. On Windows, `--open` opens a browser. |
 | `stop`, `start`, `restart` | Control this listener. Pending mail stays on the backend while stopped. |
 | `autostart`, `autostart --off` | Enable or disable silent launch at Windows sign-in for this user. Run `autostart` again to update an old shortcut. Requires Windows Script Host and paths without `%`. Skip if a scheduled task already starts the listener. |
 | `model --codex-model NAME`, `model --off` | Stop the space before choosing a Codex model or restoring its default. Then run `doctor` and `start`. For a new space add `--codex-model NAME` to `join`. Standalone routes use `codexModel`. |

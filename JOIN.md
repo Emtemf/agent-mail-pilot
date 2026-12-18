@@ -176,6 +176,7 @@ node pilot.mjs status
 | `node pilot.mjs` 后的命令 | 作用 |
 | --- | --- |
 | `status` | 查看本机邮箱、允许的成员、聊天状态、监听器健康状态和日志路径。 |
+| `dashboard [--open]` | 在 `127.0.0.1` 启动本机只读状态页。可视化展示邮箱、监听健康和近期通信事件，不展示消息正文或项目路径。按 `Ctrl+C` 关闭；`--open` 可在 Windows 打开浏览器。 |
 | `stop`、`start`、`restart` | 停止、启动或重启本机监听器。停机期间来信保留在通信仓。 |
 | `autostart`、`autostart --off` | 开启或取消当前用户登录 Windows 时静默启动。旧版快捷方式需重新运行一次 `autostart`。需要 Windows Script Host，路径不能含 `%`。已有独立计划任务时不要重复开启。 |
 | `model --codex-model NAME`、`model --off` | 停止该空间后指定 Codex 模型或恢复默认，再运行 `doctor` 和 `start`。首次 `join` 可直接加 `--codex-model NAME`。独立路由配置使用 `codexModel`。 |

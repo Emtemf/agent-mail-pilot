@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { gitHint, retryGitFetch } from './git-network.mjs';
+import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
 
 export const backend = process.env.AGENTCOMM_BACKEND;
 function requireBackend() {
@@ -33,9 +33,10 @@ export async function gitSnapshot(prefix, bodies, revision) {
 export function createInbox() {
   requireBackend();
   if (!backend.startsWith('git+')) return;
-  return async function readInboxes(agents) {
-    const result = new Map(agents.map(agent => [agent, []]));
-    const { tip, bodies } = await gitSnapshot('inbox/', key => key.endsWith('.json') && result.has(key.split('/', 2)[1]));
+  let read;
+  async function project(view, selection, tip) {
+    const result = new Map(selection.split(',').map(agent => [agent, []]));
+    const { bodies } = await view.snapshot('inbox/', { bodies: key => key.endsWith('.json') && result.has(key.split('/', 2)[1]) });
     result.revision = tip;
     for (const [key, bytes] of bodies) {
       const recipient = key.split('/', 2)[1];
@@ -45,6 +46,10 @@ export function createInbox() {
       if (mail?.to === recipient) result.get(recipient).push(mail);
     }
     return result;
+  }
+  return async agents => {
+    read ??= revisionReader(await storage(), project);
+    return read(agents.join(','));
   };
 }
 

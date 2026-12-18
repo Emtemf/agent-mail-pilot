@@ -13,6 +13,21 @@ export async function retryGitFetch(read) {
   }
 }
 
+// Cache a projection only within one reader and one selection. Always ask
+// the remote first. A failed read must never promote a partial snapshot.
+export function revisionReader(store, project) {
+  let cached;
+  return async selection => {
+    const tip = await store.tip();
+    if (cached && cached.tip === tip && cached.selection === selection) return cached.value;
+    const view = Object.create(store);
+    view.tip = async () => tip;
+    const value = await project(view, selection, tip);
+    cached = { tip, selection, value };
+    return value;
+  };
+}
+
 // Keep Git's credential helpers, trust store and ambient proxy settings unless
 // the space explicitly selects a proxy. Never inherit another repository.
 export function networkEnv(env, proxy) {

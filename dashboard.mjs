@@ -114,6 +114,7 @@ function monitor(profile, check) {
       const result = await probePeer(context(slot.item), peer);
       probe.state = result.state;
       if (result.state === 'online') {
+        probe.timing = result.timing;
         probe.evidence = { source: 'PONG', at: Date.now(), chatEnabled: result.chatEnabled };
         slot.lastRead = 0;
       }
@@ -152,7 +153,7 @@ function monitor(profile, check) {
       const canProbe = Boolean(config.backend && config.cli && config.workspace && member.approved && !probing &&
         !slot.loading && !recent && (!probe || now - probe.started >= 120000));
       const projects = preferred.filter(([alias, peer]) => valid(alias) && peer === member.name && member.approved).map(([alias]) => alias);
-      return { ...member, evidence, state, canProbe, projects, probe: probe?.state };
+      return { ...member, evidence, state, canProbe, projects, probe: probe?.state, probeTiming: probe?.timing };
     });
   }
   return {

@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cli } from './git-inbox.mjs';
-import { retryGitFetch } from './git-network.mjs';
+import { retryGitFetch, revisionReader } from './git-network.mjs';
 
 const exec = promisify(execFile);
 const router = fileURLToPath(new URL('./mail-router.mjs', import.meta.url));
@@ -147,4 +147,22 @@ test('an interrupted fetch resumes the read but push and certificate errors surf
     await assert.rejects(retryGitFetch(async () => { calls++; throw error; }), error);
     assert.equal(calls, 1);
   }
+});
+
+test('an unchanged Git tip cannot hide a mailbox switch, a network error or a failed projection', async () => {
+  let tip = 'one', reads = 0;
+  const store = { tip: async () => { if (!tip) throw Error('offline'); return tip; } };
+  const read = revisionReader(store, async (view, agent) => {
+    reads++;
+    if (reads === 3) throw Error('interrupted');
+    return `${agent}-${await view.tip()}`;
+  });
+  assert.equal(await read('a'), 'a-one');
+  assert.equal(await read('a'), 'a-one');
+  assert.equal(await read('b'), 'b-one');
+  tip = undefined;
+  await assert.rejects(read('b'), /offline/);
+  tip = 'two';
+  await assert.rejects(read('b'), /interrupted/);
+  assert.equal(await read('b'), 'b-two');
 });

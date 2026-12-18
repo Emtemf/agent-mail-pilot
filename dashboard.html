@@ -31,6 +31,7 @@ function person(m,agent){
   const info=recent?`${esc(recent.source)} · ${time(recent.at)}`:m.registered?'已登记 · 无应答记录':'尚无应答记录';
   return `<div class="person"><div class="line"><span class="avatar">${esc(m.name.slice(0,2).toUpperCase())}</span><b>${esc(m.name)}</b><span class="end">${badge}</span></div>
     <p>${esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
+    ${m.probeTiming?`<p class="muted">上次探测 · 发信 ${duration(m.probeTiming.submitMs)} · 等待回信 ${duration(m.probeTiming.waitMs)}</p>`:''}
     ${m.projects.length?`<p class="ink">本机首选 · ${esc(m.projects.join('、'))}</p>`:''}
     <div class="line label"><small>${recent?.chatEnabled==null?'聊天能力未知':recent.chatEnabled?'上次探测可聊天':'上次探测聊天关闭'}</small>
     ${m.canProbe?`<button class="probe end" data-agent="${esc(agent)}" data-peer="${esc(m.name)}">检查连接</button>`:''}</div>

@@ -110,6 +110,9 @@ for (const check of [false, true]) test(`team discovery and scoped no-model chec
     body:JSON.stringify({type:'PONG',text:'online',replyTo:ping.id,chatEnabled:true}) });
   const recent = await until(read,d=>d.members.some(m=>m.probe==='online'));
   assert.equal(recent.members.find(m=>m.name==='bob').state,'recent');
+  const { submitMs, waitMs } = recent.members.find(m=>m.name==='bob').probeTiming;
+  assert.ok(submitMs >= 0 && waitMs >= 0);
+  assert.equal(recent.members.find(m=>m.name==='other').probeTiming, undefined);
   assert.deepEqual((await requests()).map(m=>m.id),[ping.id]);
   assert.deepEqual(await bus.peek('other'),[]);
   await save({...config, peers:[]});

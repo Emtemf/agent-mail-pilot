@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
 import { goalChain } from './goal-chain.mjs';
-import { gitHint, retryGitFetch } from './git-network.mjs';
+import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
 import { resolveRoute, requirePeer } from './routing.mjs';
 import { load } from './pilot-spaces.mjs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,7 +33,7 @@ function duration(value, flag, minimum) {
 async function history(backend, names, thread, ping) {
   const select = key => {
     const [box, recipient, file, extra] = key.split('/');
-    return (box === 'inbox' || box === 'read') && names.has(recipient) && file?.endsWith('.json') && !extra;
+    return (box === 'inbox' || box === 'read') && (ping ? recipient === ping.from : names.has(recipient)) && file?.endsWith('.json') && !extra;
   };
   const messages = new Map();
   const chats = new Map();
@@ -207,11 +207,12 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
     return;
   }
   let previous;
+  const project = (store, selection) => history(store, new Set(selection.split(',')), thread, probe ? seed : undefined);
+  const readRevision = backend.snapshot && revisionReader(backend, project);
   for (;;) {
     const started = performance.now();
-    const names = new Set(seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]);
-    const read = () => history(backend, names, thread, probe ? seed : undefined);
-    const snapshot = backend.snapshot ? await retryGitFetch(read) : await read();
+    const selection = (seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]).join(',');
+    const snapshot = readRevision ? await retryGitFetch(() => readRevision(selection)) : await project(backend, selection);
     if (probe) {
       if (snapshot.pong) {
         parentPort.postMessage({ ...seed, state: 'online', ...snapshot.pong });
@@ -368,9 +369,15 @@ async function ping(ctx, peer, project, quiet) {
   requirePeer(config, peer);
   const timeoutMs = duration(opts.timeoutMs ?? 60000, '--timeout-ms', 1);
   const pollMs = duration(opts.pollMs ?? 3000, '--poll-ms', 1000);
+  const start = performance.now();
   const seed = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe', project });
   if (project) seed.project = project;
-  return observe({ ...ctx, action: 'probe', opts }, { thread: seed.thread, seed, timeoutMs, pollMs, quiet });
+  const submitted = performance.now();
+  const result = await observe({ ...ctx, action: 'probe', opts }, { thread: seed.thread, seed, timeoutMs, pollMs, quiet });
+  if (quiet && result.state === 'online') {
+    result.timing = { submitMs: Math.round(submitted - start), waitMs: Math.round(performance.now() - submitted) };
+  }
+  return result;
 }
 
 export async function probePeer(ctx, peer, project) {

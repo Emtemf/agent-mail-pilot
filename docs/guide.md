@@ -155,7 +155,7 @@ Try the [two-computer trial](#two-computer-trial) to verify automatic follow-ups
 
 `NEED_INFO` means the peer identified missing inputs. `watch` shows the count while the coordinator supplies details or follows up on the same thread. Keep the request ID and wait for a final result without resubmitting.
 
-`--wait` and `watch` show `running` and still recognize `received` from older peers. Git chats report progress after ten seconds of execution. Short chats can go straight to the reply. Project tasks still report progress when execution starts. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+`--wait` and `watch` show `running` and still recognize `received` from older peers. Git chats and project tasks report progress after ten seconds of execution. Short tasks go straight to the result. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
 
 In `status`, `autostartMode` checks only Pilot shortcuts, excluding separate scheduled tasks. `silent` indicates hidden launch and `needs-update` means the shortcut needs refreshing. `recovery` reports recent inbox recovery during this run. `recoveryAction` suggests a next step without restarting the listener.
 
@@ -285,7 +285,7 @@ The listener logs its current phase and a status line every 30 seconds. `peek` c
 
 `quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure. `output-seen` only means bytes were observed. `idle` means the last check succeeded, `retrying` means it failed. Check `lastInboxCheckAgeMs` for freshness and `archived <id>` for successful acknowledgment.
 
-Polling starts every 15 seconds and slows to every 30 seconds after four checks without actionable mail or three consecutive fetch failures. The first actionable message restores the active interval. Polling does not invoke a model.
+Polling starts every 5 seconds and slows to every 10 seconds after four checks without actionable mail. After three consecutive fetch failures, retries are spaced at least 30 seconds apart. The first actionable message restores the active interval. Polling does not invoke a model.
 
 The listener saves pending replies as plaintext in the private `outbox`. If delivery fails, leave the original mail unread. Restart with the same profile and approvals. The listener checks history before resending a saved reply. If execution started but no answer was saved, it reports an interruption rather than repeating the work. Check for partial changes before sending a new request.
 

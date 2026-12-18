@@ -10,7 +10,7 @@ import { canAccept, goalChain, maxTasks } from './goal-chain.mjs';
 
 import { backend, cli, createInbox, gitSnapshot } from './git-inbox.mjs';
 const agent = process.env.AGENTCOMM_AGENT;
-const pollMs = readDuration("AGENTCOMM_POLL_MS", 15_000);
+const pollMs = readDuration("AGENTCOMM_POLL_MS", 5_000);
 const idlePollMs = readDuration("AGENTCOMM_IDLE_POLL_MS", Math.min(2 * pollMs, 2_147_483_647));
 if (idlePollMs < pollMs) throw new Error("AGENTCOMM_IDLE_POLL_MS must be at least AGENTCOMM_POLL_MS");
 const runnerTimeoutMs = readDuration("AGENTCOMM_RUNNER_TIMEOUT_MS", 1_800_000);
@@ -244,13 +244,13 @@ async function progress(message, peer) {
   }
 }
 
-async function runChat(prompt, message, peer, workspace, tracked) {
+async function runTracked(prompt, message, peer, workspace, tracked) {
   if (!tracked) return runAgent(prompt, message, peer, workspace);
   if (!inbox) {
     await progress(message, peer);
     return runAgent(prompt, message, peer, workspace);
   }
-  // Keep short Git chats to a single push. Join any in-flight progress
+  // Keep short Git work to a single push. Join any in-flight progress
   // before delivering the answer so it cannot arrive after the result.
   let notice;
   const timer = setTimeout(() => { notice = progress(message, peer); }, 10_000);
@@ -298,7 +298,7 @@ async function respondToChat(message, body, peer) {
   ].join("\n");
   const reply = await outbox.reply(message, peer, async () => {
     if (!workspace) return failure(message, 'RESPONSE', 'project');
-    return { type: 'RESPONSE', project: body.project, text: await runChat(prompt, message, peer, workspace, body.track === true), replyTo: message.id };
+    return { type: 'RESPONSE', project: body.project, text: await runTracked(prompt, message, peer, workspace, body.track === true), replyTo: message.id };
   }, reason => failure(message, 'RESPONSE', reason));
   const delivery = await sendEnvelope(agent, peer, message.thread, reply, message);
   console.log(`[${new Date().toISOString()}] sent RESPONSE to ${peer} in ${message.thread} (${delivery.id})`);
@@ -470,8 +470,7 @@ async function handle(message, body, peer) {
     if (body.type === 'RESULT' && body.failed === true) return { type: 'BLOCKED', text: body.text, replyTo: message.id };
     const tracked = !coordinating && goal.envelope.track === true;
     if (!workspace || (!coordinating && body.project !== goal.envelope.project)) return failure(message, 'RESULT', 'project');
-    if (tracked) await progress(message, peer);
-    const answer = await runAgent(prompt, message, peer, workspace);
+    const answer = await runTracked(prompt, message, peer, workspace, tracked);
     const decision = coordinating ? readDecision(answer) : readResult(answer);
     if (decision.type === 'DONE' && !canAccept(body)) {
       const text = needInfo ? `Unresolved inputs: ${body.needInfo.missing.join('; ')}` : 'Cannot accept without a successful delegate result.';
@@ -540,7 +539,7 @@ async function poll() {
     pollFailures++;
     console.error(`[${new Date().toISOString()}] inbox poll failed: ${mailError(error)}`);
   }
-  const interval = emptyPolls >= 4 || pollFailures >= 3 ? idlePollMs : pollMs;
+  const interval = pollFailures >= 3 ? Math.max(30_000, idlePollMs) : emptyPolls >= 4 ? idlePollMs : pollMs;
   // Count fetch time toward the interval, without spinning on slow or failed reads.
   const delay = Math.max(1000, interval - (performance.now() - started));
   nextPollAt = performance.now() + delay;

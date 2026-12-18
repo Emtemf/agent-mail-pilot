@@ -78,7 +78,7 @@ function context({ config, home }) {
   Object.assign(env, { AGENTCOMM_AGENT: config.agent, AGENTCOMM_WORKSPACE: config.workspace,
     AGENTCOMM_CLI: config.cli, AGENTCOMM_BACKEND: config.backend, AGENTCOMM_NO_AUTO_HOOKS: '1',
     AGENTCOMM_GIT_CACHE_DIR: join(home, 'dashboard-cache', config.agent), AGENTCOMM_GIT_TIMEOUT_MS: '35000' });
-  return { config, env, home, opts: { timeoutMs: 60000, pollMs: 3000 } };
+  return { config, env, home, opts: { timeoutMs: 60000 } };
 }
 
 export async function dashboardSnapshot(profile) {
@@ -111,14 +111,16 @@ function monitor(profile, check) {
     slot.probes.set(peer, probe);
     probing = true;
     try {
-      const result = await probePeer(context(slot.item), peer);
+      const ctx = context(slot.item);
+      ctx.onProbeSubmitted = submitMs => { probe.timing = { submitMs }; };
+      const result = await probePeer(ctx, peer);
       probe.state = result.state;
       if (result.state === 'online') {
         probe.timing = result.timing;
         probe.evidence = { source: 'PONG', at: Date.now(), chatEnabled: result.chatEnabled };
         slot.lastRead = 0;
       }
-    } catch { probe.state = 'error'; }
+    } catch { probe.state = probe.timing ? 'read-error' : 'unconfirmed'; }
     finally { probing = false; }
   }
   function sync(slot) {

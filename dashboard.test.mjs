@@ -105,6 +105,11 @@ for (const check of [false, true]) test(`team discovery and scoped no-model chec
     assert.equal((await probe('bob')).status,202);
   }
   const [ping] = await until(requests, messages=>messages.length);
+  const sent = await until(read, d=>d.members.some(m=>m.name==='bob' && m.probeTiming));
+  const pending = sent.members.find(m=>m.name==='bob');
+  assert.equal(pending.probe,'checking');
+  assert.ok(pending.probeTiming.submitMs >= 0);
+  assert.equal(pending.probeTiming.waitMs,undefined);
   assert.equal((await probe('bob')).status,409);
   await bus.send({ from:'bob', to:'local', thread:ping.thread, subject,
     body:JSON.stringify({type:'PONG',text:'online',replyTo:ping.id,chatEnabled:true}) });
@@ -118,4 +123,32 @@ for (const check of [false, true]) test(`team discovery and scoped no-model chec
   await save({...config, peers:[]});
   assert.equal((await api()).status,503);
   assert.equal((await probe('bob')).status,503);
+});
+
+for (const delivered of [false, true]) test(`a probe failure distinguishes submission from reply lookup (sent=${delivered})`, async t => {
+  const home = await mkdtemp(join(tmpdir(),'pilot-probe-'));
+  t.after(() => rm(home, { force:true, recursive:true, maxRetries:5 }));
+  // A CLI without a sibling SDK can submit mail but cannot observe replies.
+  const command = join(home,'send-only.cjs');
+  if (delivered) await writeFile(command, `import(${JSON.stringify(pathToFileURL(cli).href)})`);
+  const config = { agent:'local', peers:['bob'], workspace:home, cli:command,
+    backend:`file://${join(home,'bus').replaceAll('\\','/')}`, runner:'omp' };
+  await writeFile(join(home,'config.json'),JSON.stringify(config));
+  const { server, url } = await startDashboard({profile:{home,config}});
+  t.after(() => server.close());
+  const html = await (await fetch(url)).text();
+  const headers = { 'x-pilot-key':html.match(/const key='([\w-]+)'/)[1], Origin:new URL(url).origin };
+  assert.equal((await fetch(url+'probe?agent=local&peer=bob',{method:'POST',headers})).status,202);
+  const deadline = Date.now()+10000;
+  while (Date.now()<deadline) {
+    const data = await (await fetch(url+'api',{headers})).json();
+    const member = data.spaces[0].members[0];
+    if (member.probe === 'checking') { await delay(50); continue; }
+    assert.equal(member.probe,delivered?'read-error':'unconfirmed');
+    assert.equal(member.state,'unknown');
+    assert.equal(Boolean(member.probeTiming),delivered);
+    assert.doesNotMatch(JSON.stringify(data),/pilot-probe-|send-only/);
+    return;
+  }
+  assert.fail('Probe never completed');
 });

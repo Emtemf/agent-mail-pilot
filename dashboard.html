@@ -29,13 +29,19 @@ function person(m,agent){
   const recent=m.evidence, checking=m.probe==='checking';
   const badge=m.state==='busy'?tag('工作中','live'):m.state==='recent'?tag('近期响应','ok'):checking?tag('检查中','live'):tag('待确认');
   const info=recent?`${esc(recent.source)} · ${time(recent.at)}`:m.registered?'已登记 · 无应答记录':'尚无应答记录';
+  const timing=m.probeTiming;
+  const detail=checking?(timing?'已发出，等待回信':'正在发信'):m.state==='unknown'?{
+    unconfirmed:'发信未确认，请先检查通信仓和本机网络',
+    'read-error':'已发出，读取回信失败，请检查通信仓连接',
+    unknown:'已发出，应答超时，对端可能正忙'
+  }[m.probe]:null;
   return `<div class="person"><div class="line"><span class="avatar">${esc(m.name.slice(0,2).toUpperCase())}</span><b>${esc(m.name)}</b><span class="end">${badge}</span></div>
     <p>${esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
-    ${m.probeTiming?`<p class="muted">上次探测 · 发信 ${duration(m.probeTiming.submitMs)} · 等待回信 ${duration(m.probeTiming.waitMs)}</p>`:''}
+    ${timing?`<p class="muted">上次探测 · 发信 ${duration(timing.submitMs)}${timing.waitMs==null?'':' · 等待回信 '+duration(timing.waitMs)}</p>`:''}
     ${m.projects.length?`<p class="ink">本机首选 · ${esc(m.projects.join('、'))}</p>`:''}
     <div class="line label"><small>${recent?.chatEnabled==null?'聊天能力未知':recent.chatEnabled?'上次探测可聊天':'上次探测聊天关闭'}</small>
     ${m.canProbe?`<button class="probe end" data-agent="${esc(agent)}" data-peer="${esc(m.name)}">检查连接</button>`:''}</div>
-    ${m.state==='unknown'&&['error','unknown'].includes(m.probe)?`<p class="muted">${m.probe==='error'?'探测失败，检查本机网络':'应答超时，对端可能正忙'}</p>`:''}</div>`;
+    ${detail?`<p class="muted">${detail}</p>`:''}</div>`;
 }
 function thread(t,s){
   const id=[s.mailbox,t.peer,t.thread].join(':'),group=category(t),total=t.localMs+t.remoteMs;

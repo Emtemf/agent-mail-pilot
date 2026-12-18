@@ -130,6 +130,8 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     const objective = from === 'bob' ? 'Please identify the source and verify milliseconds.' : 'Verify that the report uses milliseconds.';
     const { stdout } = await exec(process.execPath, [listener, 'goal', from, peer, objective], { cwd: root, env: goalEnv, timeout: 5000 });
     const goal = JSON.parse(stdout);
+    // Six sequential deliveries and their archives need more than the
+    // single-message deadline when multiple test workers compete for CPU.
     const { chain, receipts } = await waitFor(async () => {
       const mails = [...await messages("read", from), ...await messages("read", peer)]
         .filter(mail => mail.thread === goal.thread).map(mail => ({ ...mail, body: JSON.parse(mail.body) }));
@@ -141,7 +143,7 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
       if (business.length >= 6 && business.some(mail => mail.body.type === 'DONE') && receipts.length >= expectedReceipts) {
         return { chain: business, receipts };
       }
-    });
+    }, transport === 'file' ? 24_000 : 48_000);
     assert.equal(chain.length, 6);
     let replyTo = goal.id;
     const steps = ["TASK", "RESULT", "TASK", "RESULT", "DONE"];

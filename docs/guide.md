@@ -87,6 +87,8 @@ After 24 hours without a new handoff, a pending thread moves to **需关注** (n
 
 Browsing sends no mail by default. Click **检查连接** to check one approved peer. Add `--check` to check approved peers with stale evidence serially while the page is visible, at most once automatically per peer per server start. Probes write mail without calling a model. Recent evidence means a linked reply within two minutes or pending progress valid for five minutes. Timeouts mean unknown. Restart the board after configuration changes.
 
+The board shows submission and reply wait times separately. If submission is unconfirmed, check the mailbox history before sending again. If a probe was sent but the reply check failed, check your connection to the mailbox. Neither failure establishes that the peer is offline.
+
 Name a peer on first use. To remember a partner, run these commands on the initiating machine. Use an approved peer and their project alias. Add the same `--space NAME` to each command when using multiple teams.
 
 ```powershell
@@ -286,6 +288,8 @@ The listener logs its current phase and a status line every 30 seconds. `peek` c
 `quiet` means the current process has produced no output for 90 seconds. This is a warning, not a failure. `output-seen` only means bytes were observed. `idle` means the last check succeeded, `retrying` means it failed. Check `lastInboxCheckAgeMs` for freshness and `archived <id>` for successful acknowledgment.
 
 Polling starts every 5 seconds and slows to every 10 seconds after four checks without actionable mail. After three consecutive fetch failures, retries are spaced at least 30 seconds apart. The first actionable message restores the active interval. Polling does not invoke a model.
+
+On HTTPS repositories with Git protocol v2, listeners, probes and reply watchers try to reuse the Git connection. `transport: ls-refs` in the listener log indicates lightweight branch checks. These default to every 2 seconds during activity, 5 seconds when idle and 1.5 seconds while waiting for a probe reply. A change or failed check triggers a regular Git fetch. The first check after a minute also fetches. No extra server or inbound port is required.
 
 The listener saves pending replies as plaintext in the private `outbox`. If delivery fails, leave the original mail unread. Restart with the same profile and approvals. The listener checks history before resending a saved reply. If execution started but no answer was saved, it reports an interruption rather than repeating the work. Check for partial changes before sending a new request.
 

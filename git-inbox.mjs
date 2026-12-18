@@ -17,7 +17,7 @@ async function storage() {
   return gitBackend ??= await (await sdk()).createBackend(backend);
 }
 
-// Pin only this read, never the shared SDK instance. The next poll always fetches.
+// Pin only this read, never the shared SDK instance.
 async function snapshotAt(store, tip, prefix, bodies) {
   const view = Object.create(store);
   view.tip = async () => tip;
@@ -47,10 +47,14 @@ export function createInbox() {
     }
     return result;
   }
-  return async agents => {
+  async function inbox(agents) {
     read ??= revisionReader(await storage(), project);
-    return read(agents.join(','));
-  };
+    const batch = await read(agents.join(','));
+    inbox.fast = read.fast;
+    return batch;
+  }
+  inbox.close = () => read?.close?.();
+  return inbox;
 }
 
 // Run in a bounded subprocess with the caller's profile, cache and proxy.

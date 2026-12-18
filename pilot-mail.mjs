@@ -188,7 +188,7 @@ function trace(snapshot, agent, thread, seed, request) {
 
 // SDK environment (proxy, cache, Git timeout) is process-local. A worker keeps
 // it profile-specific and lets the caller bound even a stalled SDK operation.
-async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request }) {
+async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request, quickProbe }) {
   const { AGENTCOMM_CLI: cli, AGENTCOMM_BACKEND: uri } = process.env;
   const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
   // The listener launches agentcomm in the profile workspace, whereas workers
@@ -209,6 +209,7 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
   let previous;
   const project = (store, selection) => history(store, new Set(selection.split(',')), thread, probe ? seed : undefined);
   const readRevision = backend.snapshot && revisionReader(backend, project);
+  if (readRevision?.close) process.once('exit', readRevision.close);
   for (;;) {
     const started = performance.now();
     const selection = (seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]).join(',');
@@ -230,7 +231,8 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
       if (terminal(result?.state)) return;
       seed ??= result;
     }
-    await delay(backend.snapshot ? Math.max(1000, pollMs - (performance.now() - started)) : pollMs);
+    const interval = readRevision?.fast && quickProbe ? 1500 : pollMs;
+    await delay(backend.snapshot ? Math.max(1000, interval - (performance.now() - started)) : interval);
   }
 }
 
@@ -260,7 +262,7 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
   const { agent, peers } = config;
   const signal = AbortSignal.timeout(timeoutMs);
   const worker = new Worker(new URL(import.meta.url), {
-    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe, request } },
+    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe, request, quickProbe: probe && ctx.opts.pollMs === undefined } },
   });
   let current = seed, lastStatus, expiry;
   const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
@@ -373,9 +375,11 @@ async function ping(ctx, peer, project, quiet) {
   const seed = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe', project });
   if (project) seed.project = project;
   const submitted = performance.now();
+  const submitMs = Math.round(submitted - start);
+  ctx.onProbeSubmitted?.(submitMs);
   const result = await observe({ ...ctx, action: 'probe', opts }, { thread: seed.thread, seed, timeoutMs, pollMs, quiet });
   if (quiet && result.state === 'online') {
-    result.timing = { submitMs: Math.round(submitted - start), waitMs: Math.round(performance.now() - submitted) };
+    result.timing = { submitMs, waitMs: Math.round(performance.now() - submitted) };
   }
   return result;
 }

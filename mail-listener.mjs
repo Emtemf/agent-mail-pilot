@@ -74,6 +74,7 @@ function reportStatus() {
       phase: nextPollAt === undefined ? "between-stages" : pollFailures ? "retrying" : "idle",
       pollFailures, nextPollInMs: nextPollAt === undefined ? null : Math.max(0, Math.ceil(nextPollAt - now)),
       lastInboxCheckAgeMs: lastInboxCheck === undefined ? null : Math.floor(now - lastInboxCheck),
+      ...(inbox?.fast && !pollFailures ? { transport: 'ls-refs' } : {}),
     };
   }
   console.log(`[${new Date().toISOString()}] status ${JSON.stringify(status)}`);
@@ -309,7 +310,8 @@ async function peekInbox() {
   if (!inbox) return JSON.parse(await runMail('peek'));
   if (process.send && process.env.AGENTCOMM_SHARED_INBOX === '1') {
     return new Promise((resolve, reject) => {
-      process.once('message', ({ failure, messages }) => {
+      process.once('message', ({ failure, messages, fast }) => {
+        inbox.fast = fast;
         if (failure) reject(new Error(failure));
         else resolve(messages);
       });
@@ -539,7 +541,10 @@ async function poll() {
     pollFailures++;
     console.error(`[${new Date().toISOString()}] inbox poll failed: ${mailError(error)}`);
   }
-  const interval = pollFailures >= 3 ? Math.max(30_000, idlePollMs) : emptyPolls >= 4 ? idlePollMs : pollMs;
+  const fast = inbox?.fast && !pollFailures;
+  const active = fast && !process.env.AGENTCOMM_POLL_MS ? 2000 : pollMs;
+  const idle = fast && !process.env.AGENTCOMM_IDLE_POLL_MS && !process.env.AGENTCOMM_POLL_MS ? 5000 : idlePollMs;
+  const interval = pollFailures >= 3 ? Math.max(30_000, idlePollMs) : emptyPolls >= 4 ? idle : active;
   // Count fetch time toward the interval, without spinning on slow or failed reads.
   const delay = Math.max(1000, interval - (performance.now() - started));
   nextPollAt = performance.now() + delay;

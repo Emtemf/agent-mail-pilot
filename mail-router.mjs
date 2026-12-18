@@ -57,7 +57,7 @@ async function supervise() {
     try { mail = await inbox(batch.map(([, agent]) => agent)); }
     catch (error) { failure = error.message; }
     for (const [child, agent] of batch) {
-      if (!stopping && child.connected) child.send({ type: 'snapshot', failure, messages: mail?.get(agent) }, error => {
+      if (!stopping && child.connected) child.send({ type: 'snapshot', failure, fast: inbox.fast, messages: mail?.get(agent) }, error => {
         if (error && !stopping) child.kill();
       });
     }
@@ -68,6 +68,7 @@ async function supervise() {
   function stop() {
     clearTimeout(timer);
     stopping = true;
+    inbox?.close();
     for (const child of children) if (child.connected) child.disconnect();
   }
   process.once('SIGINT', stop);

@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { refCheck } from './git-refs.mjs';
 
 // Only retry read failures. A dropped connection during push can mean
 // the remote already accepted the message, so never replay a submission.
@@ -6,8 +7,10 @@ export async function retryGitFetch(read) {
   for (let attempt = 0; ; attempt++) {
     try { return await read(); }
     catch (error) {
+      const detail = error.gitStderr ?? '';
       if (attempt >= 2 || !/^agentcomm: git fetch failed/.test(error.message) ||
-          !/unexpected eof|connection (?:reset|aborted)|early EOF|SSL_ERROR_SYSCALL|empty reply from server/i.test(error.gitStderr)) throw error;
+          /certificate|issuer|cert_revoked|authentication failed|access denied/i.test(detail) ||
+          !/unexpected eof|connection (?:reset|aborted)|early EOF|SSL_ERROR_SYSCALL|empty reply from server|schannel: failed to receive handshake|HTTP\/2 stream \d+ was not closed cleanly/i.test(detail)) throw error;
       await delay(500 * (attempt + 1));
     }
   }
@@ -16,16 +19,30 @@ export async function retryGitFetch(read) {
 // Cache a projection only within one reader and one selection. Always ask
 // the remote first. A failed read must never promote a partial snapshot.
 export function revisionReader(store, project) {
-  let cached;
-  return async selection => {
+  const refs = refCheck(store);
+  let cached, refreshAt = 0;
+  async function read(selection) {
+    read.fast = false;
+    if (refs && cached?.tip && cached.selection === selection && performance.now() < refreshAt) {
+      const current = await refs.check();
+      read.fast = Boolean(current);
+      if (current === cached.tip) return cached.value;
+    }
+    refreshAt = 0;
     const tip = await store.tip();
-    if (cached && cached.tip === tip && cached.selection === selection) return cached.value;
+    if (cached && cached.tip === tip && cached.selection === selection) {
+      refreshAt = performance.now() + 60_000;
+      return cached.value;
+    }
     const view = Object.create(store);
     view.tip = async () => tip;
     const value = await project(view, selection, tip);
     cached = { tip, selection, value };
+    refreshAt = performance.now() + 60_000;
     return value;
-  };
+  }
+  read.close = refs?.close;
+  return read;
 }
 
 // Keep Git's credential helpers, trust store and ambient proxy settings unless

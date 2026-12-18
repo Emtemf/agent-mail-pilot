@@ -138,11 +138,15 @@ test('Git reply and archive survive an unrelated concurrent push without duplica
 test('an interrupted fetch resumes the read but push and certificate errors surface immediately', async () => {
   const failure = (command, gitStderr) => Object.assign(new Error(`agentcomm: git ${command} failed`), { gitStderr });
   let calls = 0;
-  assert.equal(await retryGitFetch(async () => {
-    if (++calls === 1) throw failure('fetch', 'SSL routines::unexpected eof while reading');
-    return 'reply';
-  }), 'reply');
-  for (const error of [failure('push', 'unexpected eof'), failure('fetch', 'certificate verify failed')]) {
+  for (const detail of ['SSL routines::unexpected eof while reading', 'schannel: failed to receive handshake',
+    'HTTP/2 stream 1 was not closed cleanly']) {
+    calls = 0;
+    assert.equal(await retryGitFetch(async () => {
+      if (++calls === 1) throw failure('fetch', detail);
+      return 'reply';
+    }), 'reply');
+  }
+  for (const error of [failure('push', 'unexpected eof'), failure('fetch', 'certificate verify failed: connection reset')]) {
     calls = 0;
     await assert.rejects(retryGitFetch(async () => { calls++; throw error; }), error);
     assert.equal(calls, 1);

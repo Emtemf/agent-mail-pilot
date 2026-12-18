@@ -48,7 +48,7 @@ function flag(value, name) {
   throw new Error(`${name} is a boolean switch`);
 }
 
-function backendInfo(value) {
+export function backendInfo(value) {
   const invalid = new Error('Use a git+https, git+http, git+ssh or git+file repository URL without credentials; only branch and channel are supported');
   if (typeof value !== 'string' || !/^git\+(https?|ssh|file):\/\//.test(value) || /[\s#\\]/.test(value)) throw invalid;
   const remote = value.slice(4).split('?')[0];

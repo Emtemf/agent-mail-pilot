@@ -3,11 +3,12 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
 import { goalChain } from './goal-chain.mjs';
-import { gitHint } from './git-network.mjs';
+import { gitHint, retryGitFetch } from './git-network.mjs';
+import { autoRoute, requirePeer } from './routing.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { Worker, parentPort, workerData } from 'node:worker_threads';
 
@@ -180,7 +181,9 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
     ? `file://${resolve(process.env.AGENTCOMM_WORKSPACE, uri.slice('file://'.length))}` : uri);
   if (!thread) {
     const roster = new Map(peers.map(name => [name, { name, approved: true, registered: false }]));
-    for (const { name, status, lastSeen } of await new Bus(backend).agents()) {
+    const registry = backend.snapshot ? (await backend.snapshot('agents/', { bodies: key => key.endsWith('.json') })).bodies : undefined;
+    const bus = new Bus(registry ? { list: async () => registry.keys(), get: async key => registry.get(key) } : backend);
+    for (const { name, status, lastSeen } of await bus.agents()) {
       if (!isName(name) || name === agent) continue;
       roster.set(name, { name, approved: peers.includes(name), registered: true, status, lastSeen });
     }
@@ -189,8 +192,10 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
   }
   let previous;
   for (;;) {
+    const started = performance.now();
     const names = new Set(seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]);
-    const snapshot = await history(backend, names, thread, probe ? seed : undefined);
+    const read = () => history(backend, names, thread, probe ? seed : undefined);
+    const snapshot = backend.snapshot ? await retryGitFetch(read) : await read();
     if (probe) {
       if (snapshot.pong) {
         parentPort.postMessage({ ...seed, state: 'online', ...snapshot.pong });
@@ -208,7 +213,7 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request 
       if (terminal(result?.state)) return;
       seed ??= result;
     }
-    await delay(pollMs);
+    await delay(backend.snapshot ? Math.max(1000, pollMs - (performance.now() - started)) : pollMs);
   }
 }
 
@@ -231,7 +236,7 @@ function resumeHint(ctx, thread, request) {
   return ` Resume with watch --thread ${thread}${pin}${scope}; do not resubmit.`;
 }
 
-async function observe(ctx, { thread, seed, timeoutMs, pollMs }) {
+async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) {
   const { config, env, action, opts: { request } } = ctx;
   const probe = action === 'probe';
   const { agent, peers } = config;
@@ -251,8 +256,8 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs }) {
     if (heartbeat || next !== lastStatus) console.error(`[${thread}] ${next}`);
     lastStatus = next;
   };
-  if (thread) report();
-  const heartbeat = thread && setInterval(report, 30000, true);
+  if (thread && !quiet) report();
+  const heartbeat = thread && !quiet && setInterval(report, 30000, true);
   try {
     for await (const [result] of on(worker, 'message', { signal, close: ['exit'] })) {
       if (result.error) throw new Error(result.error + resume());
@@ -299,8 +304,12 @@ async function sendDirect(ctx, peer, thread, envelope) {
   const operation = goal ? 'Goal' : envelope.type === 'PING' ? 'Probe' : 'Chat';
   let delivery;
   try {
-    delivery = await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
-      '--thread', thread, '--subject', subject, 'send', to], `${operation} submission`, body);
+    const submission = `${operation} submission`;
+    delivery = backend.startsWith('git+')
+      ? await submit(ctx, [fileURLToPath(new URL('./git-inbox.mjs', import.meta.url))], submission,
+        JSON.stringify({ send: { from: agent, to, thread, body, subject } }))
+      : await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
+        '--thread', thread, '--subject', subject, 'send', to], submission, body);
     if (!isName(delivery?.id) || delivery.from !== agent || delivery.to !== to || delivery.thread !== thread ||
         delivery.subject !== subject || delivery.body !== body) throw new Error(`Unexpected ${operation} receipt.`);
   } catch (error) {
@@ -315,16 +324,57 @@ async function sendDirect(ctx, peer, thread, envelope) {
   return { id: delivery.id, thread, ...sender, peer, state: 'queued' };
 }
 
-export async function mail(ctx) {
-  const { action, args, config, opts, env } = ctx;
-  // Local routing metadata never belongs in a shared envelope.
-  const print = value => console.log(JSON.stringify(ctx.name ? { space: ctx.name, ...value } : value, null, 2));
+function validateProfile({ config, env }) {
   const { agent, peers, backend, cli } = config;
   if (!isName(agent) || !Array.isArray(peers) || !peers.every(isName) || !hasText(cli) ||
       !/^(file|git\+(file|https?|ssh)):\/\/.+/.test(backend) || env.AGENTCOMM_BACKEND !== backend ||
       env.AGENTCOMM_AGENT !== agent || env.AGENTCOMM_CLI !== cli) {
     throw new Error('Invalid mail profile. Check the mailbox, peers, agentcomm CLI and file:// or git+ backend.');
   }
+}
+
+function validateSend({ env }, project) {
+  if (env.PILOT_IN_LISTENER === '1' || process.env.PILOT_IN_LISTENER === '1') {
+    throw new Error('Nested sends are disabled inside listener runs');
+  }
+  if (project !== undefined && !isName(project)) throw new Error('Use --project ALIAS with mailbox name syntax');
+}
+
+async function ping(ctx, peer, project, quiet) {
+  const { opts = {}, config } = ctx;
+  validateProfile(ctx);
+  validateSend(ctx, project);
+  requirePeer(config, peer);
+  const timeoutMs = duration(opts.timeoutMs ?? 60000, '--timeout-ms', 1);
+  const pollMs = duration(opts.pollMs ?? 3000, '--poll-ms', 1000);
+  const seed = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe', project });
+  if (project) seed.project = project;
+  return observe({ ...ctx, action: 'probe', opts }, { thread: seed.thread, seed, timeoutMs, pollMs, quiet });
+}
+
+export async function probePeer(ctx, peer, project) {
+  return ping(ctx, peer, project, true);
+}
+
+async function preflight(ctx, peer, project) {
+  const result = await probePeer(ctx, peer, project);
+  if (result.state !== 'online') throw new Error(`Probe timed out for ${peer}. No work sent.`);
+  if (project && result.projectAvailable !== true) throw new Error(`Project availability unconfirmed for ${peer}. No work sent.`);
+  if (ctx.opts.text !== undefined && result.chatEnabled !== true) throw new Error(`Chat intake unconfirmed for ${peer}. No work sent.`);
+}
+
+export async function mail(ctx) {
+  const { action, args, config, opts } = ctx;
+  // Local routing metadata never belongs in a shared envelope.
+  const print = value => console.log(JSON.stringify(ctx.name ? { space: ctx.name, ...value } : value, null, 2));
+  if (action === 'probe') {
+    if (args.length) throw new Error('Unexpected arguments for probe');
+    const result = await ping(ctx, opts.peer, opts.project, false);
+    if (result.state === 'unknown') process.exitCode = 1;
+    return print(result);
+  }
+  validateProfile(ctx);
+  const { agent, backend, cli } = config;
   const publish = action === 'capability' && args.length === 1 && args[0] === 'publish';
   if (!publish && args.length) throw new Error(`Unexpected arguments for ${action}`);
   if (publish) {
@@ -336,39 +386,37 @@ export async function mail(ctx) {
     return print({ name: agent, status: record.status, state: 'published' });
   }
   if (action === 'peers') return print(await observe(ctx, { timeoutMs: 180000 }));
-  const probe = action === 'probe';
-  if (!probe && !['send', 'watch'].includes(action)) throw new Error('Use send, probe, watch, peers or capability publish --description TEXT');
-  const timeoutMs = duration(opts.timeoutMs ?? (probe ? 60000 : 1800000), '--timeout-ms', 1);
-  const pollMs = duration(opts.pollMs ?? (probe ? 3000 : 15000), '--poll-ms', 1000);
+  if (!['send', 'watch'].includes(action)) throw new Error('Use send, probe, watch, peers or capability publish --description TEXT');
+  const timeoutMs = duration(opts.timeoutMs ?? 1800000, '--timeout-ms', 1);
+  const pollMs = duration(opts.pollMs ?? (opts.wait && backend.startsWith('git+') ? 3000 : 15000), '--poll-ms', 1000);
   let thread = opts.thread, seed;
   if (opts.request !== undefined && !isName(opts.request)) throw new Error('Use --request ID from the original receipt');
-  if (action === 'send' || probe) {
-    if (env.PILOT_IN_LISTENER === '1' || process.env.PILOT_IN_LISTENER === '1') {
-      throw new Error('Nested sends are disabled inside listener runs');
-    }
-    const { peer, objective, text, project } = opts;
-    if (!isName(peer) || !peers.includes(peer) || peer.toLowerCase() === agent.toLowerCase()) {
-      throw new Error('Choose another approved mailbox with --peer NAME');
-    }
-    if (project !== undefined && !isName(project)) throw new Error('Use --project ALIAS with mailbox name syntax');
-    if (probe) {
-      const ping = await sendDirect(ctx, peer, `probe-${randomUUID()}`, { type: 'PING', text: 'probe', project });
-      if (project) ping.project = project;
-      const result = await observe(ctx, { thread: ping.thread, seed: ping, timeoutMs, pollMs });
-      if (result.state === 'unknown') process.exitCode = 1;
-      return print(result);
-    }
+  if (action === 'send') {
+    const { objective, text } = opts;
+    let { peer, project } = opts;
+    validateSend(ctx, project);
+    const implicit = opts.auto === true && peer === undefined;
+    if (!implicit) requirePeer(config, peer);
     if ((text === undefined) === (objective === undefined)) {
       throw new Error('Choose exactly one of --text TEXT or --objective TEXT');
     }
     if (text !== undefined) {
       if (!hasText(text) || text.length > 12000) throw new Error('Provide --text TEXT (1–12000 characters)');
-      thread ??= `chat-${randomUUID()}`;
-      if (!isName(thread)) throw new Error('Use --thread ID with letters, digits, underscores or hyphens');
-      seed = await sendDirect(ctx, peer, thread, { type: 'CHAT', text, project, track: true });
+      if (thread !== undefined && !isName(thread)) throw new Error('Use --thread ID with letters, digits, underscores or hyphens');
     } else {
       if (thread !== undefined) throw new Error('--thread is only supported with --text');
       if (!hasText(objective) || objective.length > 12000) throw new Error('Provide --objective TEXT (1–12000 characters)');
+    }
+    if (implicit) {
+      const route = await autoRoute(ctx);
+      ({ peer, project } = route);
+      console.error(`Selected ${peer} by ${route.reason}.`);
+      if (!thread) await preflight(ctx, peer, project);
+    }
+    if (text !== undefined) {
+      thread ??= `chat-${randomUUID()}`;
+      seed = await sendDirect(ctx, peer, thread, { type: 'CHAT', text, project, track: true });
+    } else {
       seed = await sendDirect(ctx, peer, `goal-${randomUUID()}`, { type: 'GOAL', peer, text: objective, project, track: true });
     }
     if (!opts.wait) return print(seed);

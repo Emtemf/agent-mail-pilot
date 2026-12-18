@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
 import { goalChain } from './goal-chain.mjs';
 import { gitHint, retryGitFetch } from './git-network.mjs';
-import { autoRoute, requirePeer } from './routing.mjs';
+import { resolveRoute, requirePeer } from './routing.mjs';
+import { load } from './pilot-spaces.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -38,6 +39,7 @@ async function history(backend, names, thread, ping) {
   const chats = new Map();
   const progress = [];
   let pong;
+  let pongBody;
   function add(key, bytes) {
     let mail, body;
     try {
@@ -51,6 +53,10 @@ async function history(backend, names, thread, ping) {
     if (ping) {
       if (body.type === 'PONG' && body.text === 'online' && body.replyTo === ping.id &&
           mail.from === ping.peer && mail.to === ping.from) {
+        if (pong && (pong.messageId !== mail.id || pongBody !== mail.body)) {
+          throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
+        }
+        pongBody = mail.body;
         pong = { messageId: mail.id };
         if (typeof body.chatEnabled === 'boolean') pong.chatEnabled = body.chatEnabled;
         if (ping.project && body.project === ping.project && typeof body.projectAvailable === 'boolean') {
@@ -118,6 +124,10 @@ function traceChat({ chats, progress }, agent, thread, seed) {
   for (const item of chats.values()) {
     if (item.envelope.type !== 'CHAT' || (item.from !== agent && item.to !== agent) ||
         (seed && (item.id !== seed.id || item.from !== seed.from || item.to !== seed.peer))) continue;
+    if (question && (question.envelope.project !== item.envelope.project ||
+        (question.from === agent ? question.to : question.from) !== (item.from === agent ? item.to : item.from))) {
+      throw new Error(`Ambiguous thread in ${thread}; specify --request ID`);
+    }
     if (!question || item.order > question.order) question = item;
   }
   if (!question) return;
@@ -126,6 +136,9 @@ function traceChat({ chats, progress }, agent, thread, seed) {
   for (const item of chats.values()) {
     if (item.envelope.type !== 'RESPONSE' || item.envelope.replyTo !== id ||
         item.from !== peer || item.to !== from) continue;
+    if (item.envelope.project !== undefined && item.envelope.project !== question.envelope.project) {
+      throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
+    }
     if (reply) throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
     reply = item;
   }
@@ -154,6 +167,9 @@ function trace(snapshot, agent, thread, seed, request) {
     (from === agent || envelope.peer === agent) && (!seed ||
       (id === seed.id && from === seed.coordinator && envelope.peer === seed.peer)));
   if (!goals.length) return seed ? undefined : traceChat(snapshot, agent, thread);
+  if (!seed && [...snapshot.chats.values()].some(item => item.envelope.type === 'CHAT' && (item.from === agent || item.to === agent))) {
+    throw new Error(`Ambiguous thread in ${thread}; specify --request ID`);
+  }
   if (goals.length !== 1) throw new Error(`Ambiguous GOAL in ${thread}; refusing to infer completion`);
   const [goal] = goals;
   const { id, from: coordinator, envelope: { peer } } = goal;
@@ -222,7 +238,8 @@ if (workerData?.pilotMailbox) {
   catch (error) {
     // SDK errors can include authenticated remote URLs. Only relay our own
     // protocol diagnostics, not arbitrary Git output or mailbox contents.
-    const diagnostic = /^(Conflicting (?:message ID|replies)|Ambiguous GOAL) in [A-Za-z0-9_-]+; refusing to infer completion$/.test(error.message);
+    const diagnostic = /^(Conflicting (?:message ID|replies)|Invalid goal chain|Ambiguous GOAL) in [A-Za-z0-9_-]+; refusing to infer completion$/.test(error.message) ||
+      /^Ambiguous thread in [A-Za-z0-9_-]+; specify --request ID$/.test(error.message);
     const reason = diagnostic ? error.message : 'Mailbox offline or unreadable. ' +
       (process.env.AGENTCOMM_BACKEND.startsWith('git+') ? gitHint(error) :
         'Check the configured backend, agentcomm installation, access and proxy.');
@@ -297,6 +314,10 @@ async function submit({ config, env }, argv, operation, input) {
 }
 
 async function sendDirect(ctx, peer, thread, envelope) {
+  // A snapshot or a PING can take long enough for the operator to revoke a peer.
+  if (ctx.action === 'send' && JSON.stringify(load(ctx)) !== JSON.stringify(ctx.config)) {
+    throw new Error('Profile changed during routing. No work sent. Review the current space.');
+  }
   const { agent, cli, backend } = ctx.config;
   const body = JSON.stringify(envelope);
   const goal = envelope.type === 'GOAL';
@@ -407,10 +428,10 @@ export async function mail(ctx) {
       if (thread !== undefined) throw new Error('--thread is only supported with --text');
       if (!hasText(objective) || objective.length > 12000) throw new Error('Provide --objective TEXT (1–12000 characters)');
     }
-    if (implicit) {
-      const route = await autoRoute(ctx);
+    if (implicit || thread) {
+      const route = await resolveRoute(ctx);
       ({ peer, project } = route);
-      console.error(`Selected ${peer} by ${route.reason}.`);
+      if (implicit) console.error(`Selected ${peer} by ${route.reason}.`);
       if (!thread) await preflight(ctx, peer, project);
     }
     if (text !== undefined) {

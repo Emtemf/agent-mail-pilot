@@ -7,7 +7,7 @@ import { retryGitFetch } from './git-network.mjs';
 
 // Both routing and the board read the same immutable view. No markRead,
 // registration, model, or per-member network calls.
-async function collect({ agent, peers, cli, backend, workspace }) {
+async function collect({ agent, peers, cli, backend, workspace, thread }) {
   const { createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
   const store = await createBackend(backend.startsWith('file://')
     ? `file://${resolve(workspace, backend.slice(7))}` : backend);
@@ -16,7 +16,7 @@ async function collect({ agent, peers, cli, backend, workspace }) {
   const messages = [];
   const registry = /^agents\/([A-Za-z0-9][\w-]*)\.json$/;
   function select(key) {
-    if (registry.test(key)) return true;
+    if (registry.test(key)) return !thread;
     const match = /^(?:inbox|read)\/([^/]+)\/[^/]+\.json$/.exec(key);
     return match && boxes.has(match[1]);
   }
@@ -32,7 +32,7 @@ async function collect({ agent, peers, cli, backend, workspace }) {
       members.set(name, { name, approved: boxes.has(name), registered: true, status,
         lastSeen: Number.isFinite(lastSeen) ? lastSeen : null });
     } else if (record?.to === key.split('/')[1] && boxes.has(record.from) &&
-               record.subject === 'agent-mail-pilot/collab') messages.push(record);
+               (!thread || record.thread === thread) && record.subject === 'agent-mail-pilot/collab') messages.push(record);
   }
   if (store.snapshot) {
     const { bodies } = await retryGitFetch(() => store.snapshot('', { bodies: select }));
@@ -52,12 +52,12 @@ async function collect({ agent, peers, cli, backend, workspace }) {
     const member = members.get(name);
     if (member?.approved) member.evidence = evidence;
   }
-  return { members: [...members.values()], threads, syncedAt: Date.now() };
+  return { members: [...members.values()], threads, syncedAt: Date.now(), threadSeen: Boolean(thread && messages.length) };
 }
 
 if (workerData?.teamProfile) parentPort.postMessage(await collect(workerData.teamProfile));
 
-export function teamSnapshot({ config, env }) {
+export function teamSnapshot({ config, env, thread }) {
   const { agent, peers, cli, backend, workspace } = config;
   if (env.AGENTCOMM_BACKEND !== backend || env.AGENTCOMM_AGENT !== agent ||
       env.AGENTCOMM_CLI !== cli || !cli || !/^(file|git\+(?:file|https?|ssh)):\/\//.test(backend)) {
@@ -65,7 +65,7 @@ export function teamSnapshot({ config, env }) {
   }
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), { env, execArgv: [],
-      workerData: { teamProfile: { agent, peers, cli, backend, workspace } } });
+      workerData: { teamProfile: { agent, peers, cli, backend, workspace, thread } } });
     const fail = () => reject(new Error('Team snapshot unavailable. Check the mailbox connection.'));
     const timer = setTimeout(() => { fail(); void worker.terminate(); }, 45000);
     worker.once('message', resolve);

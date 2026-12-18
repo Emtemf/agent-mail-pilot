@@ -380,8 +380,12 @@ test('local Git snapshot sees pending goals and distinguishes unreachable backen
   const { run, read, dir, options, config, save } = await fixture(t, true);
   await exec('git', ['init', '--bare', dir], options);
   const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
-  await exec(process.execPath, [cli, '--direct', '--as', 'alice', '--backend', config.backend, '--thread', thread,
-    '--subject', subject, 'send', 'bob', JSON.stringify({ type: 'DONE', replyTo: id, text: 'verified' })], options);
+  const reply = async (from, to, type, replyTo) => JSON.parse((await exec(process.execPath,
+    [cli, '--direct', '--json', '--as', from, '--backend', config.backend, '--thread', thread,
+      '--subject', subject, 'send', to, JSON.stringify({ type, replyTo, text: 'verified' })], options)).stdout);
+  const task = await reply('alice', 'bob', 'TASK', id);
+  const result = await reply('bob', 'alice', 'RESULT', task.id);
+  await reply('alice', 'bob', 'DONE', result.id);
   assert.equal((await read('watch', '--thread', thread, '--timeout-ms', '8000')).text, 'verified');
   config.backend = `git+${pathToFileURL(join(dir, 'missing')).href}`;
   await save();
@@ -392,4 +396,34 @@ test('local Git snapshot sees pending goals and distinguishes unreachable backen
     assert.ok(error.stderr.includes(`watch --thread ${thread}`));
     return true;
   });
+});
+
+test('watch never reports acceptance before delegation or for failed, incomplete or cross-project work', async t => {
+  const { read, run, bus } = await fixture(t);
+  for (const fields of [null, {failed:true}, {needInfo:{missing:['key']}}, {project:'other'}]) {
+    const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
+    const reply = (from, to, type, replyTo, extra) => bus.send({from, to, thread, subject,
+      body:JSON.stringify({type, replyTo, text:'incorrect acceptance', ...extra})});
+    let parent = id;
+    if (fields) {
+      const task = await reply('alice', 'bob', 'TASK', id);
+      parent = (await reply('bob', 'alice', 'RESULT', task.id, fields)).id;
+    }
+    await reply('alice', 'bob', 'DONE', parent);
+    await assert.rejects(run('watch', '--thread', thread, '--request', id, '--timeout-ms', '4000'),
+      { code:1, stderr:/Invalid goal chain/, stdout:'' });
+  }
+});
+
+test('ambiguous project history needs a pinned receipt and cannot accept a different project reply', async t => {
+  const { run, read, bus } = await fixture(t);
+  const { id, thread } = await read('send', '--peer', 'bob', '--project', 'api', '--text', 'check');
+  const post = (from, to, body) => bus.send({from, to, thread, subject, body:JSON.stringify(body)});
+  const other = await post('alice', 'bob', {type:'CHAT', text:'other', project:'ui'});
+  await post('bob', 'alice', {type:'RESPONSE', replyTo:id, project:'ui', text:'wrong project'});
+  await post('bob', 'alice', {type:'RESPONSE', replyTo:other.id, project:'ui', text:'correct'});
+  const watch = ['watch', '--thread', thread, '--timeout-ms', '4000'];
+  await assert.rejects(run(...watch), {stderr:/Ambiguous thread.*--request/});
+  await assert.rejects(run(...watch, '--request', id), {stderr:/Conflicting replies/});
+  assert.equal((await read(...watch, '--request', other.id)).text, 'correct');
 });

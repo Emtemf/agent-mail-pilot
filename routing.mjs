@@ -60,8 +60,9 @@ export function inferPeer(config, { project, text, objective }, { members, threa
       const { peer, updatedAt, state, thread } = item;
       if (!item.outgoing || item.project !== project || item.ambiguous || !approved(config, peer) ||
           !Number.isFinite(updatedAt) || updatedAt < now - historyWindow || updatedAt > now) continue;
+      if (item.kind !== 'goal') continue;
       if (state === 'BLOCKED') failed.set(peer, Math.max(failed.get(peer) ?? 0, updatedAt));
-      if (item.kind !== 'goal' || state !== 'DONE') continue;
+      if (state !== 'DONE') continue;
       if (!successes.has(peer)) successes.set(peer, new Map());
       successes.get(peer).set(thread, updatedAt);
     }
@@ -90,7 +91,7 @@ export function inferPeer(config, { project, text, objective }, { members, threa
   return { peer, reason: 'capability' };
 }
 
-export async function autoRoute({ config, env, opts }) {
+export async function resolveRoute({ config, env, opts }) {
   const { project, thread } = opts;
   if (!thread && project) {
     const saved = preferences(config);
@@ -100,15 +101,22 @@ export async function autoRoute({ config, env, opts }) {
     }
   }
   const { teamSnapshot } = await import('./team.mjs');
-  const snapshot = await teamSnapshot({ config, env });
+  const snapshot = await teamSnapshot({ config, env, thread });
   if (!thread) return { ...inferPeer(config, opts, snapshot), project };
 
   const rows = snapshot.threads.filter(row => row.thread === thread);
   const [chat] = rows;
+  // Generated IDs refer to a prior request. Missing history (e.g. revoked peer)
+  // must not turn a follow-up into a new chat with a different partner.
+  if (!rows.length && opts.peer !== undefined && !snapshot.threadSeen &&
+      !/^(?:chat|goal|probe)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread)) {
+    return { peer: opts.peer, project, reason: 'new chat' };
+  }
   if (rows.length !== 1 || chat.ambiguous || chat.state === 'AMBIGUOUS' || chat.kind !== 'chat') {
     throw new Error('Unknown or ambiguous chat thread. Check --thread ID and space.');
   }
   requirePeer(config, chat.peer);
+  if (opts.peer !== undefined && opts.peer !== chat.peer) throw new Error('Cannot change --peer on an existing chat thread.');
   if ((chat.project !== undefined && !isName(chat.project)) || (project !== undefined && project !== chat.project)) {
     throw new Error('Cannot change --project on an existing chat thread.');
   }

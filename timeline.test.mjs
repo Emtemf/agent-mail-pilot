@@ -109,6 +109,7 @@ test('thread reuse across peers, projects and competing answers fails closed for
   const { threads } = view([question, other, response]);
   assert.deepEqual(threads.map(row => [row.peer, row.followUps, row.state]),
     [['bob', 0, 'AMBIGUOUS'], ['carol', 0, 'AMBIGUOUS']]);
+  assert.equal(view([question, other, response]).presence.size, 0);
   const switched = mail('switch', 'CHAT', 'alice', 'bob', 30, { project: 'other' });
   assert.equal(view([question, switched]).threads[0].ambiguous, true);
   const conflict = view([question, response, { ...response, id: 'duplicate' }]);

@@ -27,6 +27,7 @@ test('only repeated outgoing DONE goals for this alias outrank a capability, wit
   assert.equal(route([first, first, goal('chat', 1, { kind: 'chat' }), goal('other', 1, { project: 'API' }),
     goal('incoming', 2, { outgoing: false }), goal('old', 31 * 86400000), goal('ambiguous', 1, { ambiguous: true })]), 'carol');
   assert.equal(route([second, first]), 'bob');
+  assert.equal(route([first, second, goal('chat-error', 5, { kind: 'chat', state: 'BLOCKED' })]), 'bob');
   const failure = goal('blocked', 2000, { state: 'BLOCKED' });
   assert.throws(() => route([failure, first, second], 'bob'), /failure/);
   assert.equal(route([goal('third', 1000), failure, second, first]), 'carol');
@@ -100,8 +101,23 @@ test('follow-ups preserve the original alias and endpoint even after the preferr
   assert.equal(message.thread, thread);
   assert.equal(JSON.parse(message.body).project, 'api');
   assert.deepEqual(await bus.peek('carol'), []);
-  await run('send', '--peer', 'carol', '--thread', thread, '--text', 'Unrelated');
+  const manual = ['send', '--thread', thread, '--text', 'Manual', '--peer'];
+  await assert.rejects(run(...manual, 'carol'), /Cannot change --peer/);
+  await assert.rejects(run(...manual, 'bob', '--project', 'other'), /Cannot change --project/);
+  await run(...manual, 'bob');
+  assert.equal(JSON.parse((await bus.peek('bob')).at(-1).body).project, 'api');
+  assert.deepEqual(await bus.peek('carol'), []);
+  await bus.send({ from:'alice', to:'carol', thread, subject:message.subject, body:JSON.stringify({ type:'CHAT', text:'Unrelated' }) });
+  await assert.rejects(run('watch', '--thread', thread, '--timeout-ms', '4000'), /Ambiguous thread.*--request/);
   await assert.rejects(run(...reply, thread), /ambiguous/);
+});
+
+test('removing a peer cannot turn a generated follow-up into a new thread', async t => {
+  const { run, bus } = await fixture(t);
+  const { thread } = JSON.parse((await run('send', '--peer', 'bob', '--text', 'first')).stdout);
+  await run('peers', '--remove', 'bob');
+  await assert.rejects(run('send', '--peer', 'carol', '--thread', thread, '--text', 'follow-up'), /ambiguous chat/);
+  assert.deepEqual(await bus.peek('carol'), []);
 });
 
 test('automatic send probes one peer, never leaks work on timeout or missing/incompatible hints', async t => {
@@ -136,4 +152,23 @@ test('automatic send probes one peer, never leaks work on timeout or missing/inc
     assert.deepEqual(goals, error ? [] : [{ type: 'GOAL', peer: 'bob', project: 'api', text: 'private work', track: true }]);
   }
   assert.deepEqual(await bus.peek('carol'), []);
+});
+
+test('revocation while a probe is outstanding stops dispatch even with a positive reply', async t => {
+  const { run, bus, config } = await fixture(t);
+  await run('remember', '--project', 'api', '--peer', 'bob');
+  const result = assert.rejects(run('send', '--auto', '--project', 'api', '--objective', 'check',
+    '--poll-ms', '1000', '--timeout-ms', '8000'), /Profile changed/);
+  const deadline = Date.now() + 6000;
+  let ping;
+  while (!ping && Date.now() < deadline) {
+    [ping] = await bus.peek('bob');
+    if (!ping) await delay(30);
+  }
+  assert.ok(ping);
+  await writeFile(join(config.workspace, 'config.json'), JSON.stringify({ ...config, peers:['carol'] }));
+  await bus.send({ from:'bob', to:'alice', subject:ping.subject, thread:ping.thread,
+    body:JSON.stringify({ type:'PONG', text:'online', replyTo:ping.id, project:'api', projectAvailable:true }) });
+  await result;
+  assert.deepEqual((await bus.peek('alice')).map(m => JSON.parse(m.body).type), ['PONG']);
 });

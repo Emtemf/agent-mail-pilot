@@ -96,6 +96,8 @@ node pilot.mjs send --auto --project api --objective 'Check the latency unit and
 
 Use `forget --project api` to remove the local preference. Explicit `--peer` wins. When authorized to choose, use `send --auto`. Chat follow-ups with `--thread ID` retain the peer and alias. For new work, Pilot tries the local preference, then at least two separate accepted goals for that alias in the last 30 days after the last block, then keywords in published capabilities. Only approved peers in this space qualify. Ask for a name on ties. New automatic requests probe the selected peer first and stop without rerouting if required chat or project support is unconfirmed. Neither claims nor history grant access. Trust all writers as mailbox names do not authenticate senders.
 
+Even an explicit `--peer` cannot redirect an existing chat or change its project. Omitting the alias inherits it. Start a new thread to switch partners. If a thread spans peers, watch with the original `--request ID`. Profile changes during a probe stop dispatch. `DONE` requires delegation, a successful result and coordinator acceptance. Check the evidence separately.
+
 **Help future sessions find Pilot** (optional). With your approval, your agent can run `node pilot.mjs instructions --space default` once from the tool checkout. This adds local guidance to the project’s `AGENTS.md` or `CLAUDE.md`. Keep it out of commits because it includes local paths. Restart the interactive agent to load it. Background mail works without this step.
 
 <details>

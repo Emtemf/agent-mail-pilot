@@ -15,7 +15,7 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
   leave
   probe --peer NAME [--project ALIAS] [--timeout-ms MS --poll-ms MS]
   send (--peer NAME | --auto) (--text MESSAGE [--thread ID] | --objective TASK) [--project ALIAS] [--wait]
-       --auto reuses a chat thread or probes one approved match before new work. --peer wins.
+       --peer selects a new partner. Existing chat threads retain their peer and project.
   remember --project ALIAS --peer NAME | forget --project ALIAS (local human preference)
   watch --thread ID [--request ID]   (wait options: --timeout-ms 1800000 --poll-ms 15000)
   peers | publish --description TEXT

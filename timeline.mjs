@@ -93,22 +93,13 @@ function goalSummary(goal, business, agent, now, activity) {
   if (!business) return ambiguous(row);
   let chain;
   try { chain = goalChain(business, goal, row.thread); }
-  catch { return ambiguous(row); } // Competing replies on the reachable chain.
+  catch { return ambiguous(row); }
   let tasks = 0, actor = goal.from;
   for (let i = 1; i < chain.length; i++) {
     const item = chain[i];
-    const { type, project, failed, needInfo, text } = item.envelope;
+    const { type, failed, needInfo, text } = item.envelope;
     const previous = chain[i - 1].envelope;
-    if ((type === 'TASK' || project !== undefined) && project !== row.project) return ambiguous(row);
-    if (type === 'TASK' && ++tasks > 8) return ambiguous(row);
-    // The listener converts failed execution and unresolved requests for
-    // inputs to BLOCKED. A bare coordinator assertion cannot train routing.
-    if (previous.failed && type !== 'BLOCKED') return row;
-    if (type === 'DONE' && previous.type !== 'RESULT') return ambiguous(row);
-    if (type === 'DONE' && previous.needInfo) {
-      row.state = 'BLOCKED';
-      return row;
-    }
+    if (type === 'TASK') tasks++;
     // Preserve causal order across skewed clocks. Never charge the same
     // elapsed interval twice when a later step has an earlier timestamp.
     charge(row, actor, item.at - row.updatedAt);
@@ -192,12 +183,13 @@ export function summarize(messages, agent, peers, now = Date.now()) {
         replies.set(replyTo, replies.has(replyTo) ? null : item);
       }
     }
+    const reused = conflict || goals.length + chats.size > 1;
 
     // Only a reachable, pending request can confer busy status. Keep the
     // latest probe setting and active work independent of newer evidence.
     function activity(item) {
       if (item.envelope.type === 'CHAT' || item.envelope.type === 'TASK') item = progress.get(item.id);
-      if (conflict || !item || item.from === agent) return;
+      if (reused || !item || item.from === agent) return;
       const { from, at, envelope: { type: source, chatEnabled } } = item;
       const seen = presence.get(from) ?? { at, source };
       if (at > seen.at || (at === seen.at && source > seen.source)) Object.assign(seen, { at, source });
@@ -211,7 +203,6 @@ export function summarize(messages, agent, peers, now = Date.now()) {
     }
     for (const reply of replies.values()) if (reply?.envelope.type === 'PONG') activity(reply);
 
-    const reused = conflict || goals.length + chats.size > 1;
     for (const goal of goals) {
       const row = goalSummary(goal, conflict || goals.length > 1 ? undefined : business, agent, now, activity);
       threads.push(reused ? ambiguous(row) : row);

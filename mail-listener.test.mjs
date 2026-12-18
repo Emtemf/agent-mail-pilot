@@ -24,6 +24,7 @@ let previousChat;
 function answer(prompt) {
   if (process.env.PILOT_IN_LISTENER !== '1') throw new Error('Missing listener context');
   const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+  if (incoming.type === 'GOAL' && incoming.text === 'premature') return JSON.stringify({type:'DONE', text:'no evidence'});
   if (incoming.type === 'GOAL' && incoming.text.includes('identify the source')) return JSON.stringify({type:'TASK', text:'locate report'});
   if (incoming.type === 'TASK' && incoming.text === 'locate report') {
     return JSON.stringify({type:'NEED_INFO', missing:[' report filename ', 'report filename'], text:'Which report?', failed:true, replyTo:'wrong'});
@@ -220,6 +221,9 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   const outsider = await send("outsider", "alice", "not-authorized", { type: "TASK", text: "source.json", replyTo: "other-goal" });
   const unlinked = await send("bob", "alice", "unlinked-task", { type: "TASK", text: "source.json", replyTo: "other-goal" });
   if (transport === 'file') {
+    const premature = await send('alice', 'alice', 'premature', { type:'GOAL', peer:'bob', text:'premature' });
+    const rejected = await waitFor(async () => (await messages('read','bob')).find(m => m.thread === premature.thread));
+    assert.equal(JSON.parse(rejected.body).type, 'BLOCKED');
     await assert.rejects(exec(process.execPath, [listener, 'goal', 'bob', 'carol', 'forward'], {
       cwd: root, env: { ...env, PILOT_IN_LISTENER: '1', AGENTCOMM_AGENT: 'bob', AGENTCOMM_ALLOWED_PEERS: 'carol' },
     }), /Nested goals/);

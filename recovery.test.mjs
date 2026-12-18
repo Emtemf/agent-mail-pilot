@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cli } from './git-inbox.mjs';
+import { retryGitFetch } from './git-network.mjs';
 
 const exec = promisify(execFile);
 const router = fileURLToPath(new URL('./mail-router.mjs', import.meta.url));
@@ -101,4 +102,49 @@ test('two idle Git routes check their inboxes with one fetch', async t => {
   await stop();
   const events = (await readFile(env.GIT_TRACE2_EVENT, 'utf8')).trim().split(/\r?\n/).map(line => JSON.parse(line));
   assert.equal(events.filter(e => e.event === 'cmd_name' && e.name === 'fetch').length, 1);
+});
+
+test('Git reply and archive survive an unrelated concurrent push without duplicating replies', async t => {
+  const { cwd, env, mail } = await fixture(t);
+  const bus = join(cwd, 'bus');
+  const git = async (...args) => (await exec('git', ['--git-dir', bus, ...args], { cwd, env })).stdout.trim();
+  await exec('git', ['init', '--bare', bus], { cwd, env });
+  env.AGENTCOMM_BACKEND = `git+${pathToFileURL(bus).href}?channel=qa`;
+  env.AGENTCOMM_AGENT = 'reader';
+  await mail('reader', 'register', '--status', 'review');
+  const incoming = await mail('sender', '--thread', 'topic', 'send', 'reader', 'question');
+  const revision = await git('rev-parse', 'refs/heads/agentcomm');
+  const unrelated = await mail('sender', 'send', 'reader', 'keep pending');
+  const previous = await git('rev-parse', 'refs/heads/agentcomm');
+  const deliver = () => {
+    const child = exec(process.execPath, [fileURLToPath(new URL('./git-inbox.mjs', import.meta.url))], { cwd, env });
+    child.child.stdin.end(JSON.stringify({ incoming, revision, send: {
+      from: 'reader', to: 'sender', thread: 'topic', body: 'answer', subject: 'agent-mail-pilot/collab',
+    } }));
+    return child;
+  };
+  const result = await Promise.allSettled([deliver(), deliver()]);
+  assert.equal(result.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(await git('rev-parse', 'refs/heads/agentcomm^'), previous);
+  assert.deepEqual((await mail('sender', 'peek')).map(m => m.body), ['answer']);
+  assert.deepEqual((await mail('reader', 'peek')).map(m => m.id), [unrelated.id]);
+  const record = JSON.parse(await git('show', 'refs/heads/agentcomm:channels/qa/agents/reader.json'));
+  assert.equal(record.status, 'review');
+  assert.ok(record.lastRead);
+  const path = await git('ls-tree', '-r', '--name-only', 'refs/heads/agentcomm', '--', 'channels/qa/read/reader');
+  assert.deepEqual(JSON.parse(await git('show', `refs/heads/agentcomm:${path}`)), incoming);
+});
+
+test('an interrupted fetch resumes the read but push and certificate errors surface immediately', async () => {
+  const failure = (command, gitStderr) => Object.assign(new Error(`agentcomm: git ${command} failed`), { gitStderr });
+  let calls = 0;
+  assert.equal(await retryGitFetch(async () => {
+    if (++calls === 1) throw failure('fetch', 'SSL routines::unexpected eof while reading');
+    return 'reply';
+  }), 'reply');
+  for (const error of [failure('push', 'unexpected eof'), failure('fetch', 'certificate verify failed')]) {
+    calls = 0;
+    await assert.rejects(retryGitFetch(async () => { calls++; throw error; }), error);
+    assert.equal(calls, 1);
+  }
 });

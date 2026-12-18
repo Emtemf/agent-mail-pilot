@@ -1,21 +1,33 @@
 import './quiet-git.mjs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { gitHint, retryGitFetch } from './git-network.mjs';
 
 export const backend = process.env.AGENTCOMM_BACKEND;
 function requireBackend() {
   if (!backend?.trim()) throw new Error('Set AGENTCOMM_BACKEND explicitly before starting a listener or router.');
 }
 export const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@yonidavidson', 'agentcomm', 'dist', 'cli.js');
+const sdk = () => import(pathToFileURL(join(dirname(cli), 'index.js')).href);
 let gitBackend;
-export async function gitSnapshot(prefix, bodies) {
-  if (!gitBackend) {
-    requireBackend();
-    const { createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
-    gitBackend = await createBackend(backend);
-  }
-  return (await gitBackend.snapshot(prefix, { bodies })).bodies;
+async function storage() {
+  requireBackend();
+  return gitBackend ??= await (await sdk()).createBackend(backend);
+}
+
+// Pin only this read, never the shared SDK instance. The next poll always fetches.
+async function snapshotAt(store, tip, prefix, bodies) {
+  const view = Object.create(store);
+  view.tip = async () => tip;
+  return (await view.snapshot(prefix, { bodies })).bodies;
+}
+
+export async function gitSnapshot(prefix, bodies, revision) {
+  const store = await storage();
+  const tip = revision ?? await store.tip();
+  return { tip, bodies: await snapshotAt(store, tip, prefix, bodies) };
 }
 
 export function createInbox() {
@@ -23,7 +35,8 @@ export function createInbox() {
   if (!backend.startsWith('git+')) return;
   return async function readInboxes(agents) {
     const result = new Map(agents.map(agent => [agent, []]));
-    const bodies = await gitSnapshot('inbox/', key => key.endsWith('.json') && result.has(key.split('/', 2)[1]));
+    const { tip, bodies } = await gitSnapshot('inbox/', key => key.endsWith('.json') && result.has(key.split('/', 2)[1]));
+    result.revision = tip;
     for (const [key, bytes] of bodies) {
       const recipient = key.split('/', 2)[1];
       let mail;
@@ -33,4 +46,59 @@ export function createInbox() {
     }
     return result;
   };
+}
+
+// Run in a bounded subprocess with the caller's profile, cache and proxy.
+// Bus.send preserves AgentComm's envelope and sequence without the CLI's
+// post-push roster scan (one fetch per registered member).
+async function deliver({ send, incoming, revision }) {
+  const { Bus } = await sdk();
+  const store = await storage();
+  if (!incoming) {
+    const view = Object.create(store);
+    view.tip = () => retryGitFetch(() => store.tip());
+    return new Bus(view).send(send);
+  }
+
+  // AgentComm 0.21.1 Git plumbing. Stage the reply, archive and optional
+  // heartbeat in one commit. A rejected push must recheck the original mail
+  // against the new tree before rebuilding, never replay a stale deletion.
+  const agent = process.env.AGENTCOMM_AGENT;
+  if (incoming.to !== agent || !/^[A-Za-z0-9_-]+$/.test(incoming.id)) throw new Error('Invalid archive target');
+  const registration = `agents/${agent}.json`;
+  const prefix = `inbox/${agent}/`;
+  const filename = new RegExp(`^\\d+-\\d+_${incoming.id}\\.json$`);
+  const source = key => key.startsWith(prefix) && filename.test(key.slice(prefix.length));
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const tip = !attempt && revision ? revision : await store.tip();
+    const records = await snapshotAt(store, tip, '', key => key === registration || source(key));
+    const matches = [...records.keys()].filter(source);
+    if (matches.length !== 1) throw new Error('Missing or ambiguous pending mail');
+    const [key] = matches;
+    const data = records.get(key);
+    if (JSON.stringify(JSON.parse(data)) !== JSON.stringify(incoming)) throw new Error('Pending mail changed');
+    const add = [];
+    const bus = new Bus({
+      get: async key => records.get(key),
+      put: async (key, bytes) => { add.push({ key, blob: await store.writeBlob(bytes) }); },
+    });
+    const receipt = send ? await bus.send(send) : { acked: [incoming.id] };
+    if (records.has(registration)) await bus.markRead(agent);
+    add.push({ key: `read/${key.slice('inbox/'.length)}`, blob: await store.writeBlob(data) });
+    const summary = send ? `${agent} → ${send.to} [${receipt.id}]` : `archive ${incoming.id}`;
+    if (await store.commitAndPush(tip, `agentcomm: ${summary}`, { add, remove: [key] })) return receipt;
+    await delay(30 * (attempt + 1) + Math.random() * 80);
+  }
+  throw new Error('Contended Git mailbox');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    let input = '';
+    for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
+    console.log(JSON.stringify(await deliver(JSON.parse(input))));
+  } catch (error) {
+    console.error(gitHint(error));
+    process.exitCode = 1;
+  }
 }

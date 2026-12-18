@@ -1,3 +1,18 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
+// Only retry read failures. A dropped connection during push can mean
+// the remote already accepted the message, so never replay a submission.
+export async function retryGitFetch(read) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      if (attempt >= 2 || !/^agentcomm: git fetch failed/.test(error.message) ||
+          !/unexpected eof|connection (?:reset|aborted)|early EOF|SSL_ERROR_SYSCALL|empty reply from server/i.test(error.gitStderr)) throw error;
+      await delay(500 * (attempt + 1));
+    }
+  }
+}
+
 // Keep Git's credential helpers, trust store and ambient proxy settings unless
 // the space explicitly selects a proxy. Never inherit another repository.
 export function networkEnv(env, proxy) {
@@ -21,7 +36,7 @@ export function networkEnv(env, proxy) {
 export function gitHint(error) {
   const detail = [typeof error === 'string' ? error : error?.message, error?.stderr, error?.code,
     error?.cause?.message, error?.cause?.code].join(' ');
-  if (/schannel|SSL_connect|TLS handshake|HTTP\/2|curl (?:16|92)\b/i.test(detail)) {
+  if (/schannel|SSL_connect|TLS handshake|unexpected eof|HTTP\/2|curl (?:16|92)\b/i.test(detail)) {
     return 'Git TLS or HTTP negotiation failed. Check the proxy and try HTTP/1.1 or OpenSSL for this Git host. Keep certificate verification enabled.';
   }
   if (/certificate|\bSSL\b|\bTLS\b|issuer|cert_revoked/i.test(detail)) {

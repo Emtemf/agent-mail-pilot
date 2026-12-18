@@ -34,6 +34,10 @@ let pollFailures = 0;
 let activeProcess;
 let lastInboxCheck;
 const inbox = createInbox();
+let revision;
+// The mailbox worker handles one incoming message at a time. Retain its
+// exact wire form even when a legacy chat needs a synthetic thread ID.
+let delivery;
 let runOmpThread;
 const projects = JSON.parse(process.env.PILOT_PROJECTS || '{}');
 delete process.env.PILOT_PROJECTS;
@@ -77,6 +81,18 @@ function reportStatus() {
 }
 
 function runMail(phase, args = [], { as = agent, thread, message, input = "" } = {}) {
+  if (inbox && (phase === 'send' || phase === 'ack')) {
+    const send = phase === 'send' ? { from: as, to: args[0], thread, body: input, subject } : undefined;
+    const incoming = message && (!send || JSON.parse(input).type !== 'PROGRESS') ? delivery.incoming : undefined;
+    const command = fileURLToPath(new URL('./git-inbox.mjs', import.meta.url));
+    return runProcess(process.execPath, [command], JSON.stringify({ send, incoming, revision }), phase, mailTimeoutMs,
+      activeProcess?.phase === 'runner' ? undefined : message)
+      .then(output => {
+        revision = undefined;
+        if (incoming) delivery.archived = true;
+        return output;
+      });
+  }
   const argv = [cli, "--as", as, "--backend", backend, "--direct", "--json"];
   if (process.platform === 'win32') argv.unshift('--import', new URL('./quiet-git.mjs', import.meta.url).href);
   if (thread) argv.push("--thread", thread);
@@ -229,6 +245,20 @@ async function progress(message, peer) {
   }
 }
 
+async function runChat(prompt, message, peer, workspace, tracked) {
+  if (!tracked) return runAgent(prompt, message, peer, workspace);
+  if (!inbox) {
+    await progress(message, peer);
+    return runAgent(prompt, message, peer, workspace);
+  }
+  // Keep short Git chats to a single push. Join any in-flight progress
+  // before delivering the answer so it cannot arrive after the result.
+  let notice;
+  const timer = setTimeout(() => { notice = progress(message, peer); }, 10_000);
+  try { return await runAgent(prompt, message, peer, workspace); }
+  finally { clearTimeout(timer); await notice; }
+}
+
 function failure(message, type, reason) {
   const text = reason === 'project' ? 'Requested project unavailable or not approved. Check the project alias.' :
     `Execution ${reason}. Verify any partial changes before submitting new work.`;
@@ -269,8 +299,7 @@ async function respondToChat(message, body, peer) {
   ].join("\n");
   const reply = await outbox.reply(message, peer, async () => {
     if (!workspace) return failure(message, 'RESPONSE', 'project');
-    if (body.track === true) await progress(message, peer);
-    return { type: 'RESPONSE', project: body.project, text: await runAgent(prompt, message, peer, workspace), replyTo: message.id };
+    return { type: 'RESPONSE', project: body.project, text: await runChat(prompt, message, peer, workspace, body.track === true), replyTo: message.id };
   }, reason => failure(message, 'RESPONSE', reason));
   const delivery = await sendEnvelope(agent, peer, message.thread, reply, message);
   console.log(`[${new Date().toISOString()}] sent RESPONSE to ${peer} in ${message.thread} (${delivery.id})`);
@@ -288,7 +317,9 @@ async function peekInbox() {
       process.send('peek');
     });
   }
-  return (await inbox([agent])).get(agent);
+  const batch = await inbox([agent]);
+  revision = batch.revision;
+  return batch.get(agent);
 }
 
 async function fileHistory(thread, peer) {
@@ -333,10 +364,11 @@ async function readHistory(message, peer) {
   reportStatus();
   try {
     const recipients = new Set([agent, peer]);
-    const bodies = await gitSnapshot("", key => {
+    const { tip, bodies } = await gitSnapshot("", key => {
       const [box, recipient] = key.split("/", 2);
       return (box === "inbox" || box === "read") && recipients.has(recipient) && key.endsWith(".json");
-    });
+    }, revision);
+    revision = tip;
     const matching = [];
     for (const [key, bytes] of bodies) {
       let mail;
@@ -462,6 +494,7 @@ async function poll() {
   let handled = false;
   try {
     activeProcess = { phase: "peek", startedAt: started };
+    revision = undefined;
     const messages = await peekInbox();
     activeProcess = undefined;
     lastInboxCheck = performance.now();
@@ -478,6 +511,7 @@ async function poll() {
       if (!allowedPeers.has(peer) || (body.type === "GOAL" && incoming.from !== agent)) continue;
       const message = hasThread ? incoming : { ...incoming, thread: incoming.id };
       handled = true;
+      delivery = { incoming, archived: false };
       try {
         console.log(`[${new Date().toISOString()}] received ${body.type} ${message.id} in ${message.thread}`);
         if (body.type === 'PING') await answerProbe(message, peer, body.project);
@@ -486,12 +520,17 @@ async function poll() {
           console.log(`[${new Date().toISOString()}] acknowledged by ${peer} in ${message.thread} (${message.id})`);
         } else if (chat) await respondToChat(message, body, peer);
         else await handle(message, body, peer);
-        const receipt = JSON.parse(await runMail("ack", [message.id], { message }));
-        if (!receipt.acked.includes(message.id)) throw new Error("Mail not archived");
+        if (!delivery.archived) {
+          const receipt = JSON.parse(await runMail("ack", [message.id], { message }));
+          if (!receipt.acked.includes(message.id)) throw new Error("Mail not archived");
+        }
         await outbox.clear(message, peer).catch(error => console.error(`Outbox cleanup failed: ${error.message}`));
         console.log(`[${new Date().toISOString()}] archived ${message.id} in ${message.thread}`);
       } catch (error) {
         console.error(`[${new Date().toISOString()}] processing ${message.id} failed; will retry: ${mailError(error)}`);
+      } finally {
+        revision = undefined;
+        delivery = undefined;
       }
     }
     // Replies left for the operator and unapproved mail do not keep polling hot.

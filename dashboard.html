@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>协作看板 · Agent Mail Pilot</title>
+<style>
+:root{--ink:#202932;--sub:#66717b;--line:#e2e6e8;--teal:#087a67;--soft:#e3f6ed;--paper:#fff;--bg:#f6f7f8;--amber:#99500e;--warm:#fff1dc;--blue:#4855ad;--cool:#edf0ff;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}header{background:var(--paper);border-bottom:1px solid var(--line)}header>div,main,footer{max-width:1280px;margin:auto;padding:0 4vw}header>div,.line,.top{display:flex;align-items:center;gap:10px}header>div{height:66px;font-size:16px}.logo{background:#123f3b;color:#86f5ce;border-radius:10px;padding:6px}.end{margin-left:auto}.muted,small,footer,time{color:var(--sub);font-size:12px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:16px}.top{margin:32px 0 20px;flex-wrap:wrap}.top p{margin-top:5px}.grid{display:grid;grid-template-columns:300px minmax(0,1fr);align-items:start;gap:20px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 8px #20314204;min-width:0}.pad{padding:18px 20px}.person{padding:18px 20px;border-top:1px solid var(--line)}.person p{margin-top:9px;overflow-wrap:anywhere}.avatar{width:34px;height:34px;display:grid;place-items:center;background:var(--cool);color:var(--blue);border-radius:11px;font-weight:700;flex-shrink:0}.person:nth-child(odd) .avatar{background:var(--soft);color:var(--teal)}.line>*{min-width:0}.line b{overflow-wrap:anywhere}.tag,button{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px;color:var(--sub);border-radius:7px;background:var(--bg);padding:4px 9px;white-space:nowrap}.tag:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.ok{background:var(--soft);color:var(--teal)}.warn{background:var(--warm);color:var(--amber)}.live{background:var(--cool);color:var(--blue)}button{cursor:pointer;border:1px solid transparent;font-weight:550;padding:6px 10px}button:hover,button:focus-visible{border-color:var(--teal);color:var(--teal)}button.active{background:var(--ink);color:var(--paper)}.tabs{flex-wrap:wrap;gap:6px}.probe{color:var(--teal);background:transparent;border-color:var(--line);padding:4px 9px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);overflow:hidden;margin-bottom:22px}.stats>div{background:var(--paper);padding:16px 22px}.stats strong{font-size:24px;display:block}.stats small{font-size:13px}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:hover{background:var(--bg)}details{border-top:1px solid var(--line)}details[open] summary{background:var(--bg)}summary .toggle:after{content:'＋'}[open]>summary .toggle:after{content:'−'}.id{font:12px ui-monospace,Consolas,monospace;color:var(--sub);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:100%}.meta{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:10px}.path{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.path span{border:1px solid var(--line);border-radius:8px;padding:6px 10px;overflow-wrap:anywhere}.path small{display:block}.warning{padding:10px 14px;border-radius:10px;margin:10px 0}.empty{text-align:center;color:var(--sub);padding:46px 18px}.empty svg{display:block;margin:0 auto 12px;color:var(--teal)}.empty p{margin:5px 0}.log{margin-top:16px;overflow-wrap:anywhere}.log p{font:12px/1.9 ui-monospace,monospace;color:var(--sub)}.log summary{font-size:13px;color:var(--sub)}footer{padding-top:24px;padding-bottom:32px}.panel>details:last-child{border-radius:0 0 16px 16px;overflow:hidden}.probe:disabled{color:var(--sub);cursor:wait}.label{margin-top:8px;overflow-wrap:anywhere}.bar{height:4px;display:flex;border-radius:4px;overflow:hidden;background:var(--line);margin:16px 0 8px}.bar i{background:var(--teal)}.bar i+i{background:var(--blue)}.ink{color:var(--teal)}.indigo{color:var(--blue)}.log .pad{max-height:250px;overflow:auto}.team{max-height:75vh;overflow:auto}.note{font-size:12px;color:var(--sub);margin:12px 3px}.person small{overflow-wrap:anywhere}
+@media(max-width:840px){.grid{grid-template-columns:1fr}.top{margin-top:20px}.stats>div{padding:12px}.stats small{font-size:11px}.stats strong{font-size:19px}.stats{margin-bottom:15px}.team{max-height:none}.pad,.person{padding:14px}.top .end{margin-left:0}header>div{font-size:14px}.meta{gap:5px 12px}.top h1{font-size:22px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e8eeee;--sub:#a1afba;--line:#303b42;--paper:#1b2329;--bg:#13191e;--teal:#7adbbd;--soft:#163e35;--amber:#ffd29a;--warm:#48321f;--blue:#b0beff;--cool:#2c3355}}
+</style></head>
+<body><header><div><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 6l9 5 11-8-6 18-5-10-5 8z"/></svg><strong>Agent Mail Pilot</strong><small class="end" id="clock">连接中…</small></div></header>
+<main><div id="alert" role="status"></div><div id="board">正在读取本机状态…</div></main>
+<footer>本机只读状态 · 页面每 3 秒刷新 · 团队快照至少间隔 15 秒 · 检查连接会向已授权成员发送探测信，不调用模型</footer>
+<script>
+const key='PILOT_KEY';
+const board=document.querySelector('#board');
+const notice=document.querySelector('#alert');
+const expanded=new Set(), filters=new Map();
+let data,reading=false;
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const time=at=>at?new Date(at).toLocaleString('zh-CN',{hour12:false}):'尚无记录';
+const duration=ms=>ms<1000?Math.round(ms)+' 毫秒':ms<60000?(ms/1000).toFixed(1)+' 秒':ms<3600000?Math.floor(ms/60000)+' 分 '+Math.floor(ms%60000/1000)+' 秒':ms<86400000?(ms/3600000).toFixed(1)+' 小时':Math.floor(ms/86400000)+' 天 '+Math.floor(ms%86400000/3600000)+' 小时';
+const tag=(word,tone='')=>`<span class="tag ${tone}">${esc(word)}</span>`;
+const health={healthy:'监听正常',degraded:'网络重试',unknown:'监听未知',stale:'心跳过期',starting:'启动中',stopped:'已停止',legacy:'外部调度'};
+const states={GOAL:'等待协调',TASK:'等待结果',RESULT:'等待验收',CHAT:'等待答复',DONE:'已验收',BLOCKED:'已阻塞',RESPONSE:'已答复',AMBIGUOUS:'记录冲突'};
+const verbs={GOAL:'提出目标',TASK:'派发任务',RESULT:'返回结果',CHAT:'发问',RESPONSE:'答复',BLOCKED:'阻塞',DONE:'验收'};
+const reasons={NEED_INFO:'缺少信息',PROJECT_UNAVAILABLE:'项目未授权或不可用',INTERRUPTED:'执行中断',EXECUTION_FAILED:'执行失败',TASK_LIMIT:'达到追问上限',BLOCKED:'协调方报告阻塞'};
+const stale=t=>['GOAL','TASK','RESULT','CHAT'].includes(t.state)&&Date.now()-t.updatedAt>=86400000;
+const category=t=>['DONE','RESPONSE'].includes(t.state)?'完成':['BLOCKED','AMBIGUOUS'].includes(t.state)||stale(t)?'需关注':'进行中';
+function person(m,agent){
+  const recent=m.evidence, checking=m.probe==='checking';
+  const badge=m.state==='busy'?tag('工作中','live'):m.state==='recent'?tag('近期响应','ok'):checking?tag('检查中','live'):tag('待确认');
+  const info=recent?`${esc(recent.source)} · ${time(recent.at)}`:m.registered?'已登记 · 无应答记录':'尚无应答记录';
+  return `<div class="person"><div class="line"><span class="avatar">${esc(m.name.slice(0,2).toUpperCase())}</span><b>${esc(m.name)}</b><span class="end">${badge}</span></div>
+    <p>${esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
+    ${m.projects.length?`<p class="ink">本机首选 · ${esc(m.projects.join('、'))}</p>`:''}
+    <div class="line label"><small>${recent?.chatEnabled==null?'聊天能力未知':recent.chatEnabled?'上次探测可聊天':'上次探测聊天关闭'}</small>
+    ${m.canProbe?`<button class="probe end" data-agent="${esc(agent)}" data-peer="${esc(m.name)}">检查连接</button>`:''}</div>
+    ${m.state==='unknown'&&['error','unknown'].includes(m.probe)?`<p class="muted">${m.probe==='error'?'探测失败，检查本机网络':'应答超时，对端可能正忙'}</p>`:''}</div>`;
+}
+function thread(t,s){
+  const id=[s.mailbox,t.peer,t.thread].join(':'),group=category(t),total=t.localMs+t.remoteMs;
+  const name=t.kind==='goal'?'项目任务':'对话';
+  const local=total?100*t.localMs/total:0;
+  return `<details data-id="${esc(id)}" ${expanded.has(id)?'open':''}><summary class="pad">
+    <div class="line"><b>${esc(t.outgoing?s.mailbox:t.peer)} → ${esc(t.outgoing?t.peer:s.mailbox)}</b><small>${name}</small><span class="end">${tag(states[t.state],group==='完成'?'ok':group==='需关注'?'warn':'live')}</span><span class="toggle"></span></div>
+    <div class="meta"><span>${esc(t.project||'默认工作区')}</span><span>追问 ${t.followUps} 次</span><span>累计等待 ${duration(total)}</span><time>${time(t.updatedAt)}</time></div>
+    ${stale(t)?'<p class="label">已超过 24 小时无新交接，请核对进度。</p>':''}
+    ${t.reason?`<p class="label">${esc(reasons[t.reason])}</p>`:''}<div class="id label">${esc(t.thread)}</div></summary>
+    <div class="pad"><div class="path">${t.steps.map(a=>`<span>${esc(a.from)} · ${esc(verbs[a.type])}<small>${time(a.at)}</small></span>`).join(' → ')}</div>
+    <div class="bar"><i style="width:${local}%"></i><i style="width:${total?100-local:0}%"></i></div>
+    <div class="line"><b class="ink">等本机 ${duration(t.localMs)}</b><b class="indigo end">等对端 ${duration(t.remoteMs)}</b></div><p class="note">按消息时间估算，包含传输和等待，受两端时钟影响。</p></div></details>`;
+}
+function space(s){
+  const peers=s.members.filter(m=>m.approved),others=s.members.filter(m=>!m.approved);
+  const filter=filters.get(s.mailbox)||'全部';
+  const groups=['全部','进行中','需关注','完成'];
+  const tasks=s.threads.filter(t=>filter==='全部'||category(t)===filter);
+  const count=g=>s.threads.filter(t=>category(t)===g).length;
+  const synced=s.syncedAt?`上次同步 ${time(s.syncedAt)}`:'尚未同步';
+  const message={error:'团队同步失败，保留上次快照。请检查 Git 和网络。',local:'仅本机信息。请指定此空间的通信仓。'}[s.sync];
+  const more='registry:'+s.mailbox;
+  return `<div class="top"><div><h1>协作看板</h1><p class="muted">${esc(s.name)}　/　${esc(s.mailbox)}　·　${synced}${s.sync==='loading'?'　同步中…':''}</p></div><span class="end">${tag(health[s.health]||'未知',s.health==='healthy'?'ok':'warn')}</span></div>
+    ${message?`<p class="warning warn">${message}</p>`:''}
+    <section class="stats panel">${[['已授权成员',peers.length],['近期响应',peers.filter(p=>['recent','busy'].includes(p.state)).length],['进行中',count('进行中')],['需要关注',count('需关注')]].map(([title,n])=>`<div><small>${title}</small><strong>${n}</strong></div>`).join('')}</section>
+    <div class="grid"><aside><div class="team panel"><div class="pad"><h2>团队成员</h2><p class="label"><b>${esc(s.mailbox)}</b> · ${esc(s.runner)} · 本机</p><small>聊天${s.chat?'开启':'关闭'}　${esc(s.phase||'')}　轮询失败 ${s.pollFailures??'—'}</small><p class="muted">最近活动 ${time(s.latestActivityAt)}</p></div>
+    ${peers.map(m=>person(m,s.mailbox)).join('')||'<p class="person">还未授权成员</p>'}
+    ${others.length?`<details data-id="${esc(more)}" ${expanded.has(more)?'open':''}><summary class="pad line">已登记 · 未授权 ${others.length}<span class="end toggle"></span></summary>${others.map(m=>`<div class="person"><b>${esc(m.name)}</b><p>${esc(m.status||'暂无简介')}</p><small>登记活动 ${time(m.lastSeen)}</small></div>`).join('')}</details>`:''}</div>
+    <p class="note">近期响应取近 2 分钟的应答或 5 分钟内有效的执行回执。登记不代表在线，监听器应答也不能证明模型可用。</p></aside>
+    <section><div class="panel"><div class="line pad tabs"><h2 style="margin-right:auto">协作线程</h2>${groups.map(g=>`<button data-box="${esc(s.mailbox)}" data-filter="${g}" class="${filter===g?'active':''}">${g}</button>`).join('')}</div>
+    ${tasks.map(t=>thread(t,s)).join('')||`<div class="empty"><svg width="56" height="44" viewBox="0 0 56 44" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="7" width="44" height="31" rx="7"/><path d="M7 11L28 26L49 11"/></svg><b>${s.sync==='loading'?'读取协作记录中…':'这里还没有匹配的线程'}</b><p>向已授权成员发起提问或委派任务后，在这里查看进度。</p></div>`}</div>
+    <p class="note">最近 100 条线程 · 展开查看交接与耗时 · 不显示正文和工作路径</p></section></div>`;
+}
+function render(){
+  const scroll=[...board.querySelectorAll('.team')].map(x=>x.scrollTop);
+  const focus=document.activeElement?.dataset;
+  board.innerHTML=data.spaces.map(space).join('')||'还没有配置协作空间';
+  board.insertAdjacentHTML('beforeend',`<details class="panel log" data-id="log" ${expanded.has('log')?'open':''}><summary class="pad line">本机通信记录<span class="end toggle"></span></summary><div class="pad">${data.events.map(line=>`<p>${esc(line)}</p>`).join('')||'暂无通信事件'}</div></details>`);
+  board.querySelectorAll('.team').forEach((x,i)=>x.scrollTop=scroll[i]||0);
+  if(focus?.peer||focus?.filter) [...board.querySelectorAll('button')].find(b=>JSON.stringify(b.dataset)===JSON.stringify(focus))?.focus({preventScroll:true});
+}
+board.addEventListener('toggle',e=>{const id=e.target.dataset.id;if(id&&e.target.isConnected) e.target.open?expanded.add(id):expanded.delete(id)},true);
+const headers={'x-pilot-key':key};
+async function refresh(){
+  if(reading||document.hidden)return;
+  reading=true;
+  try{
+    const r=await fetch('/api',{headers});if(!r.ok)throw Error();data=await r.json();render();
+    notice.textContent='';document.querySelector('#clock').textContent=(data.check?'自动探测 · ':'本机 · ')+new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  }catch{board.textContent='状态不可用，请检查本机服务。配置变更后需重新打开看板。'}finally{reading=false}
+}
+board.addEventListener('click',async e=>{
+  const {filter,box,peer,agent}=e.target.dataset;
+  if(filter){filters.set(box,filter);render()}
+  if(peer){
+    e.target.disabled=true;
+    try{const r=await fetch('/probe?'+new URLSearchParams({peer,agent}),{method:'POST',headers});if(!r.ok)throw Error();await refresh()}
+    catch{notice.textContent='当前无法探测，请刷新状态后再试。'}
+  }
+});
+document.addEventListener('visibilitychange',refresh);refresh();setInterval(refresh,3000);
+</script></body></html>

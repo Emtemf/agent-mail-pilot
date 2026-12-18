@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dashboardSnapshot, startDashboard } from './dashboard.mjs';
+import { cli } from './git-inbox.mjs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 
 test('local dashboard renders and exposes only redacted pilot status', async t => {
   const { server, url } = await startDashboard();
@@ -39,7 +45,7 @@ test('legacy routes render the real mailbox and activity log without combining t
   try {
     await writeFile(join(home, 'listener-listen.log'), [
       '[2026-12-18T12:00:00.000Z] received alice TASK task-1 thread-1',
-      '[2026-12-18T12:00:02.000Z] status {"phase":"runner","elapsedMs":42000}',
+      `[${new Date(Date.now() - 120000).toISOString()}] status {"phase":"runner","elapsedMs":42000}`,
       '[2026-12-18T12:00:44.000Z] sent RESULT to alice in thread-1 (m2) SECRET_BODY C:\\private\\workspace',
     ].join('\n'));
     const data = await dashboardSnapshot({ home, routes: [
@@ -47,11 +53,66 @@ test('legacy routes render the real mailbox and activity log without combining t
       { mailbox: 'alice', peers: 'ztfn', workspace: 'ignored', backend: 'same-bus' },
     ] });
     assert.deepEqual(data.spaces.map(item => item.mailbox), ['ztfn', 'alice']);
-    assert.equal(data.spaces[0].health, 'legacy');
+    assert.equal(data.spaces[0].health, 'stale');
+    assert.equal(data.spaces[1].health, 'legacy');
     assert.ok(data.events.some(event => event.includes('model · working · 42s')));
     assert.doesNotMatch(JSON.stringify(data), /SECRET_BODY|private|workspace/);
     await assert.rejects(dashboardSnapshot({ home, routes: [
       { mailbox: 'ztfn', peers: 'alice', backend: 'bus-a' }, { mailbox: 'alice', peers: 'ztfn', backend: 'bus-b' },
     ] }), /trust boundaries/);
   } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+for (const check of [false, true]) test(`team discovery and scoped no-model checks (automatic=${check})`, async t => {
+  const home = await mkdtemp(join(tmpdir(), 'pilot-team-'));
+  t.after(() => rm(home, { force:true, recursive:true, maxRetries:5 }));
+  const backend = `file://${join(home,'bus').replaceAll('\\','/')}`;
+  const config = { agent:'local', peers:['bob'], workspace:home, cli, backend, runner:'omp',
+    routing:{ agent:'local', backend, preferences:{api:'bob'} } };
+  const save = c => writeFile(join(home,'config.json'), JSON.stringify(c));
+  await save(config);
+  const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
+  const bus = new Bus(await createBackend(backend));
+  await bus.register('bob', undefined, '接口测试');
+  await bus.register('other', undefined, 'database');
+  const subject = 'agent-mail-pilot/collab';
+  await bus.send({ from:'local', to:'bob', thread:'chat1', subject, body:JSON.stringify({type:'CHAT',text:'NO_BODY'}) });
+  const { server, url } = await startDashboard({ profile:{home, config}, check });
+  t.after(() => server.close());
+  const html = await (await fetch(url)).text();
+  const headers = { 'x-pilot-key':html.match(/const key='([\w-]+)'/)[1], Origin:new URL(url).origin };
+  const api = () => fetch(url+'api',{headers});
+  const probe = (peer, requestHeaders = headers) => fetch(`${url}probe?agent=local&peer=${peer}`,{method:'POST',headers:requestHeaders});
+  async function until(read, ok) {
+    const deadline = Date.now()+10000;
+    while (Date.now()<deadline) { const value=await read(); if(ok(value)) return value; await delay(50); }
+    assert.fail('No matching dashboard or mailbox state');
+  }
+  const read = async () => (await (await api()).json()).spaces[0];
+  const data = await until(read, d=>d.syncedAt);
+  assert.equal(data.members.find(m=>m.name==='other').approved,false);
+  const bob = data.members.find(m=>m.name==='bob');
+  assert.equal(bob.status,'接口测试');
+  assert.deepEqual(bob.projects,['api']);
+  assert.equal(bob.state,'unknown');
+  assert.equal(data.threads[0].state,'CHAT');
+  assert.doesNotMatch(JSON.stringify(data),/NO_BODY|pilot-team-/);
+  assert.equal((await probe('other')).status,409);
+  assert.equal((await probe('bob',{...headers,Origin:'https://example.org'})).status,404);
+  const requests = async () => (await bus.peek('bob')).filter(m=>JSON.parse(m.body).type==='PING');
+  if (!check) {
+    assert.deepEqual(await requests(),[]);
+    assert.equal((await probe('bob')).status,202);
+  }
+  const [ping] = await until(requests, messages=>messages.length);
+  assert.equal((await probe('bob')).status,409);
+  await bus.send({ from:'bob', to:'local', thread:ping.thread, subject,
+    body:JSON.stringify({type:'PONG',text:'online',replyTo:ping.id,chatEnabled:true}) });
+  const recent = await until(read,d=>d.members.some(m=>m.probe==='online'));
+  assert.equal(recent.members.find(m=>m.name==='bob').state,'recent');
+  assert.deepEqual((await requests()).map(m=>m.id),[ping.id]);
+  assert.deepEqual(await bus.peek('other'),[]);
+  await save({...config, peers:[]});
+  assert.equal((await api()).status,503);
+  assert.equal((await probe('bob')).status,503);
 });

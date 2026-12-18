@@ -2,11 +2,12 @@ import './quiet-git.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { on } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { goalChain } from './goal-chain.mjs';
 import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
 import { resolveRoute, requirePeer } from './routing.mjs';
 import { load } from './pilot-spaces.mjs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -186,9 +187,36 @@ function trace(snapshot, agent, thread, seed, request) {
   return receipt;
 }
 
+// Dashboard only. Watch the listener's branch-specific tracking ref while
+// normal Git reads continue. Never open/init a cache, fetch into it, or use
+// the SDK's generic tip, which can refer to another branch of this remote.
+async function localProbe(store, root, seed) {
+  if (!/^[\w][\w./-]*$/.test(store.branch) || store.branch.includes('..')) return;
+  const view = Object.create(store);
+  view.dir = join(root, basename(store.dir));
+  const ref = `refs/remotes/origin/${store.branch}`;
+  const names = new Set([seed.from, seed.peer]);
+  let previous;
+  for (;;) {
+    const tip = (await readFile(join(view.dir, ref), 'utf8')).trim();
+    if (tip !== previous && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tip)) {
+      const origin = await view.git(['config', '--local', '--get', 'remote.origin.url']);
+      if (origin.toString().trim() !== store.remote) return;
+      view.tip = async () => tip;
+      const { pong } = await history(view, names, seed.thread, seed);
+      if (pong) {
+        parentPort.postMessage({ ...seed, state: 'online', ...pong, local: true });
+        return;
+      }
+      previous = tip;
+    }
+    await delay(250);
+  }
+}
+
 // SDK environment (proxy, cache, Git timeout) is process-local. A worker keeps
 // it profile-specific and lets the caller bound even a stalled SDK operation.
-async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request, quickProbe }) {
+async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request, quickProbe, listenerCache }) {
   const { AGENTCOMM_CLI: cli, AGENTCOMM_BACKEND: uri } = process.env;
   const { Bus, createBackend } = await import(pathToFileURL(join(dirname(cli), 'index.js')).href);
   // The listener launches agentcomm in the profile workspace, whereas workers
@@ -210,10 +238,24 @@ async function readMailbox({ agent, peers, thread, pollMs, seed, probe, request,
   const project = (store, selection) => history(store, new Set(selection.split(',')), thread, probe ? seed : undefined);
   const readRevision = backend.snapshot && revisionReader(backend, project);
   if (readRevision?.close) process.once('exit', readRevision.close);
+  // Missing, packed or unreadable refs leave the normal remote reader in
+  // charge. Both paths share the parent's deadline and stop on termination.
+  const local = probe && listenerCache && backend.snapshot
+    ? localProbe(backend, listenerCache, seed).catch(() => undefined) : undefined;
   for (;;) {
     const started = performance.now();
     const selection = (seed ? [seed.coordinator ?? seed.from, seed.peer] : [agent, ...peers]).join(',');
-    const snapshot = readRevision ? await retryGitFetch(() => readRevision(selection)) : await project(backend, selection);
+    let snapshot;
+    try {
+      snapshot = readRevision ? await retryGitFetch(() => readRevision(selection)) : await project(backend, selection);
+    } catch (error) {
+      // Only defer fetch failures. Protocol conflicts must still fail closed.
+      if (local && /^agentcomm: git fetch (failed|on )/.test(error.message)) {
+        parentPort.postMessage({ localOnly: true });
+        await local;
+      }
+      throw error;
+    }
     if (probe) {
       if (snapshot.pong) {
         parentPort.postMessage({ ...seed, state: 'online', ...snapshot.pong });
@@ -262,9 +304,11 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
   const { agent, peers } = config;
   const signal = AbortSignal.timeout(timeoutMs);
   const worker = new Worker(new URL(import.meta.url), {
-    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe, request, quickProbe: probe && ctx.opts.pollMs === undefined } },
+    env, workerData: { pilotMailbox: { agent, peers, thread, seed, pollMs, probe, request,
+      listenerCache: ctx.listenerCache, quickProbe: probe && ctx.opts.pollMs === undefined } },
   });
   let current = seed, lastStatus, expiry;
+  let localOnly = false;
   const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
   const status = () => {
     const { state = 'checking mailbox', progress, missingCount } = current ?? {};
@@ -280,6 +324,11 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
   const heartbeat = thread && !quiet && setInterval(report, 30000, true);
   try {
     for await (const [result] of on(worker, 'message', { signal, close: ['exit'] })) {
+      if (result.localOnly) {
+        localOnly = true;
+        ctx.onProbeLocalOnly?.();
+        continue;
+      }
       if (result.error) throw new Error(result.error + resume());
       if (!thread || terminal(result.state)) return result;
       current = result;
@@ -292,6 +341,7 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
     throw new Error(`Mailbox reader exited unexpectedly.${resume()}`);
   } catch (error) {
     if (!signal.aborted) throw error;
+    if (localOnly) throw new Error('Mailbox read failed and no local reply was confirmed before the deadline.');
     if (probe) return { ...seed, state: 'unknown' };
     throw new Error(`Mailbox ${thread ? 'watch' : 'discovery'} timed out after ${timeoutMs} ms (${status()}).${resume()}`);
   } finally {
@@ -380,6 +430,7 @@ async function ping(ctx, peer, project, quiet) {
   const result = await observe({ ...ctx, action: 'probe', opts }, { thread: seed.thread, seed, timeoutMs, pollMs, quiet });
   if (quiet && result.state === 'online') {
     result.timing = { submitMs, waitMs: Math.round(performance.now() - submitted) };
+    if (result.local) result.timing.local = true;
   }
   return result;
 }

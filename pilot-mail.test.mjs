@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { probePeer } from './pilot-mail.mjs';
 
 const exec = promisify(execFile);
 const pilot = fileURLToPath(new URL('./pilot.mjs', import.meta.url));
@@ -374,6 +376,65 @@ test('discovery never registers, and an advertised capability does not grant app
   assert.equal(await bus.tryGetAgent('alice'), null);
   await read('publish', '--description', 'review reports');
   assert.equal((await bus.tryGetAgent('alice')).status, 'review reports');
+});
+
+for (const source of ['listener', 'remote', 'disconnected']) test(`dashboard verifies a Git PONG via ${source} across branches and channels`, async t => {
+  const { dir, options, config } = await fixture(t, true);
+  const home = config.workspace;
+  const git = async (...args) => (await exec('git', args, options)).stdout.trim();
+  await git('init', '--bare', dir);
+  const remote = pathToFileURL(dir).href;
+  config.backend += '?branch=team/qa&channel=alpha';
+  const env = { ...options.env, AGENTCOMM_CLI: cli, AGENTCOMM_AGENT: config.agent,
+    AGENTCOMM_BACKEND: config.backend, AGENTCOMM_WORKSPACE: home };
+  const listenerCache = join(home, 'git-cache');
+  const cache = join(listenerCache, createHash('sha1').update(remote).digest('hex').slice(0,16) + '.git');
+  await git('init', '--bare', cache);
+  const local = (...args) => git('--git-dir', cache, ...args);
+  await local('remote', 'add', 'origin', remote);
+  const tracking = 'refs/remotes/origin/team/qa';
+  const empty = await local('write-tree');
+  await local('update-ref', tracking, empty);
+  const submitted = Promise.withResolvers();
+  const result = probePeer({ config, env, listenerCache, opts: { timeoutMs: 15000, pollMs: source === 'listener' ? 30000 : 1000 },
+    onProbeSubmitted() {
+      if (source === 'disconnected') env.GIT_ALLOW_PROTOCOL = 'https'; // Fail the reader's first fetch after a successful PING.
+      else submitted.resolve();
+    },
+    onProbeLocalOnly: submitted.resolve }, 'bob');
+  await Promise.race([submitted.promise, result]);
+  const branch = 'refs/heads/team/qa';
+  const key = await git('--git-dir', dir, 'ls-tree', '-r', '--name-only', branch, 'channels/alpha/inbox/bob');
+  const ping = JSON.parse(await git('--git-dir', dir, 'show', `${branch}:${key}`));
+  const pong = { from:'bob', to:'alice', id:'receipt', thread:ping.thread, subject,
+    body:JSON.stringify({ type:'PONG', text:'online', replyTo:ping.id, chatEnabled:true }) };
+  const file = join(home, 'reply.json');
+  async function blob(message) {
+    await writeFile(file, JSON.stringify(message));
+    return local('hash-object', '-w', file);
+  }
+  // A matching envelope on another channel or the SDK's generic ref
+  // must not confirm this probe. Keep the decoys in the final snapshot.
+  const archive = 'channels/alpha/read/alice/1-0_receipt.json';
+  const put = (path, hash) => local('--work-tree', home, 'update-index', '--add', '--cacheinfo', `100644,${hash},${path}`);
+  await put(archive.replace('alpha','beta'), await blob({ ...pong, id:'wrongChannel' }));
+  await put(archive, await blob({ ...pong, id:'wrongBranch' }));
+  await local('update-ref', 'refs/agentcomm/tip', await local('write-tree'));
+  await put(archive, await blob({ ...pong, id:'wrongPeer', from:'carol' }));
+  await local('update-ref', tracking, await local('write-tree'));
+  if (source !== 'remote') {
+    await put('channels/alpha/read/alice/2-0_receipt.json', await blob(pong));
+    await local('update-ref', tracking, await local('write-tree'));
+  } else {
+    const { stdout } = await exec(process.execPath, [cli, '--direct', '--json', '--as', 'bob', '--backend', config.backend,
+      '--thread', ping.thread, '--subject', subject, 'send', 'alice', pong.body], options);
+    pong.id = JSON.parse(stdout).id;
+  }
+  const receipt = await result;
+  assert.equal(receipt.state, 'online');
+  assert.equal(Boolean(receipt.timing.local), source !== 'remote');
+  assert.equal(receipt.chatEnabled, true);
+  assert.equal(receipt.messageId, pong.id);
 });
 
 test('local Git snapshot sees pending goals and distinguishes unreachable backend', async t => {

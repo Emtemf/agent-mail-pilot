@@ -73,12 +73,13 @@ async function localStatus({ name, home, config, legacy }, events, shared) {
   return row;
 }
 
-function context({ config, home }) {
+function context({ config, home, legacy }, shared = false) {
   const env = profileEnv(Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AGENTCOMM_/i.test(key))), config);
   Object.assign(env, { AGENTCOMM_AGENT: config.agent, AGENTCOMM_WORKSPACE: config.workspace,
     AGENTCOMM_CLI: config.cli, AGENTCOMM_BACKEND: config.backend, AGENTCOMM_NO_AUTO_HOOKS: '1',
     AGENTCOMM_GIT_CACHE_DIR: join(home, 'dashboard-cache', config.agent), AGENTCOMM_GIT_TIMEOUT_MS: '35000' });
-  return { config, env, home, opts: { timeoutMs: 60000 } };
+  const listenerCache = legacy && !shared ? join(home, 'git-cache', config.agent) : join(home, 'git-cache');
+  return { config, env, home, listenerCache, opts: { timeoutMs: 60000 } };
 }
 
 export async function dashboardSnapshot(profile) {
@@ -111,8 +112,9 @@ function monitor(profile, check) {
     slot.probes.set(peer, probe);
     probing = true;
     try {
-      const ctx = context(slot.item);
+      const ctx = context(slot.item, items.length > 1);
       ctx.onProbeSubmitted = submitMs => { probe.timing = { submitMs }; };
+      ctx.onProbeLocalOnly = () => { probe.timing.localOnly = true; };
       const result = await probePeer(ctx, peer);
       probe.state = result.state;
       if (result.state === 'online') {

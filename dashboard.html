@@ -8,13 +8,13 @@
 </style></head>
 <body><header><div><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 6l9 5 11-8-6 18-5-10-5 8z"/></svg><strong>Agent Mail Pilot</strong><small class="end" id="clock">连接中…</small></div></header>
 <main><div id="alert" role="status"></div><div id="board">正在读取本机状态…</div></main>
-<footer>本机只读状态 · 页面每 3 秒刷新 · 团队快照至少间隔 15 秒 · 检查连接会向已授权成员发送探测信，不调用模型</footer>
+<footer>本机只读状态 · 页面每 3 秒刷新，探测时每半秒刷新 · 团队快照至少间隔 15 秒 · 检查连接会向已授权成员发送探测信，不调用模型</footer>
 <script>
 const key='PILOT_KEY';
 const board=document.querySelector('#board');
 const notice=document.querySelector('#alert');
 const expanded=new Set(), filters=new Map();
-let data,reading=false;
+let data,reading=false,refreshTimer;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const time=at=>at?new Date(at).toLocaleString('zh-CN',{hour12:false}):'尚无记录';
 const duration=ms=>ms<1000?Math.round(ms)+' 毫秒':ms<60000?(ms/1000).toFixed(1)+' 秒':ms<3600000?Math.floor(ms/60000)+' 分 '+Math.floor(ms%60000/1000)+' 秒':ms<86400000?(ms/3600000).toFixed(1)+' 小时':Math.floor(ms/86400000)+' 天 '+Math.floor(ms%86400000/3600000)+' 小时';
@@ -30,14 +30,15 @@ function person(m,agent){
   const badge=m.state==='busy'?tag('工作中','live'):m.state==='recent'?tag('近期响应','ok'):checking?tag('检查中','live'):tag('待确认');
   const info=recent?`${esc(recent.source)} · ${time(recent.at)}`:m.registered?'已登记 · 无应答记录':'尚无应答记录';
   const timing=m.probeTiming;
-  const detail=checking?(timing?'已发出，等待回信':'正在发信'):m.state==='unknown'?{
+  const waiting=timing?.localOnly?'通信仓读取失败，等待本机监听器收信':timing?'已发出，等待回信':'正在发信';
+  const detail=checking?waiting:m.state==='unknown'?{
     unconfirmed:'发信未确认，请先检查通信仓和本机网络',
     'read-error':'已发出，读取回信失败，请检查通信仓连接',
     unknown:'已发出，应答超时，对端可能正忙'
   }[m.probe]:null;
   return `<div class="person"><div class="line"><span class="avatar">${esc(m.name.slice(0,2).toUpperCase())}</span><b>${esc(m.name)}</b><span class="end">${badge}</span></div>
     <p>${esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
-    ${timing?`<p class="muted">上次探测 · 发信 ${duration(timing.submitMs)}${timing.waitMs==null?'':' · 等待回信 '+duration(timing.waitMs)}</p>`:''}
+    ${timing?`<p class="muted">上次探测 · 发信 ${duration(timing.submitMs)}${timing.waitMs==null?'':' · 等待回信 '+duration(timing.waitMs)}${timing.local?' · 本机监听器已收信':''}</p>`:''}
     ${m.projects.length?`<p class="ink">本机首选 · ${esc(m.projects.join('、'))}</p>`:''}
     <div class="line label"><small>${recent?.chatEnabled==null?'聊天能力未知':recent.chatEnabled?'上次探测可聊天':'上次探测聊天关闭'}</small>
     ${m.canProbe?`<button class="probe end" data-agent="${esc(agent)}" data-peer="${esc(m.name)}">检查连接</button>`:''}</div>
@@ -92,7 +93,12 @@ async function refresh(){
   try{
     const r=await fetch('/api',{headers});if(!r.ok)throw Error();data=await r.json();render();
     notice.textContent='';document.querySelector('#clock').textContent=(data.check?'自动探测 · ':'本机 · ')+new Date().toLocaleTimeString('zh-CN',{hour12:false});
-  }catch{board.textContent='状态不可用，请检查本机服务。配置变更后需重新打开看板。'}finally{reading=false}
+  }catch{board.textContent='状态不可用，请检查本机服务。配置变更后需重新打开看板。'}finally{
+    reading=false;
+    clearTimeout(refreshTimer);
+    const probing=data?.spaces.some(s=>s.members.some(m=>m.probe==='checking'));
+    refreshTimer=setTimeout(refresh,probing?500:3000);
+  }
 }
 board.addEventListener('click',async e=>{
   const {filter,box,peer,agent}=e.target.dataset;
@@ -103,5 +109,5 @@ board.addEventListener('click',async e=>{
     catch{notice.textContent='当前无法探测，请刷新状态后再试。'}
   }
 });
-document.addEventListener('visibilitychange',refresh);refresh();setInterval(refresh,3000);
+document.addEventListener('visibilitychange',refresh);refresh();
 </script></body></html>

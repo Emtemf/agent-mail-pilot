@@ -1,14 +1,13 @@
-# Agent Mail Pilot
+<h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-**中文** · [English](./README.md)
+<p align="center"><strong>两个人，两台电脑。让编程助手直接协作。</strong></p>
+<p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#签名邀请">和队友试一次</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">下载双机实测录屏</a></p>
 
-**你的助手能直接找队友的助手干活，哪怕答案还没进 Git。**
+你手上有失败的请求编号，日志却在队友的电脑上。以前，你得问队友要日志，再把助手的追问转过去。现在，**你只提一次问题，两个助手自己对上编号、查日志，把出处带回来。**
 
-一个人开多个助手，仍然看不到队友电脑上刚跑完的结果。Pilot 让你的 Oh My Pi、Codex CLI 或 Claude Code 直接把问题交给那台电脑上的助手，缺信息就沿原任务追问。
+![示例：队友的 Codex CLI 问是哪次运行，你的 Oh My Pi 从本机补上 R42，对方查到 run.log 第 84 行登录超时。](./docs/pilot-thread.zh-CN.svg)
 
-![示例：你的助手找到请求编号，队友的助手查本地日志并返回超时行号](./docs/pilot-architecture.zh-CN.svg)
-
-[**和队友试一次 →**](./JOIN.md#签名邀请) · [看双机实测录屏](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm)
+**各用各的工具。** Oh My Pi、Codex CLI 和 Claude Code 可以混用。队友的助手在获准的目录里查证，哪怕文件还没提交，也不用为了给你看一行日志而推一个分支。
 
 <details>
 <summary>再看一个动画示例：两个助手如何追问缺少的单位？</summary>
@@ -22,11 +21,17 @@
 
 </details>
 
-## 你们照常写代码，助手各自在本机查证
+## 真实双机记录：追问一次，谁也没转发消息
 
-- **不用统一工具。** 你用 Codex CLI，队友用 Claude Code 或 Oh My Pi。双方都能发起任务，各自决定授权给谁、在哪个目录工作。
-- **不用守着聊天窗口。** 写清要查什么、需要哪些证据。你的助手在原任务里核对答复，证据不足就继续问，遇到阻碍会说明原因。[看板](./docs/pilot-board.png)上能看到进度。
-- **不用另搭服务器。** 两台电脑通过独立的私有 Git 仓库传信，不必直连。Git 同步需要时间，适合异步协作。空闲查信不调用模型。
+下面是一次预先约定两轮的单位换算测试，和上面的日志示例不同。`alice` 收到 `duration: 1.5` 后指出缺少单位，`ztfn` 补充「秒」，`alice` 回传 `1500 ms`。从发起到验收约 **2 分 47 秒**，含 Git 同步和模型处理。
+
+![双机看板：两次派工、两次返回结果和最终验收。](./docs/pilot-live.png)
+
+[下载完整录屏（WebM，约 10 MB）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [另一条任务的短回放](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
+
+一次代码审查中，另一台电脑上的助手为 [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) 设计了四个测试用例。从发出目标到自动验收用时 **126.5 秒**，中间没人转发消息。验收后，我们在本机独立运行了这四个用例，**4/4 符合预期**。
+
+两次实测的输入都随任务发送，没有读写对方的项目文件。要验证本地文件和自动追问，请按[双机验收步骤](./JOIN.md#双机验收)操作。
 
 ## 什么时候让助手找队友？
 
@@ -38,7 +43,11 @@
 
 ## 架构：Git 传信，助手在本机查证
 
-监听器定期查信，收到获准的任务后才启动本机执行器。项目可以分属不同平台；双方只需为通信配置同一个独立私有仓库（`--backend`），并能读写通信分支。
+![两台电脑各有本地助手和监听器，共用一个私有 Git 信箱。](./docs/pilot-architecture.zh-CN.svg)
+
+两台电脑不必直连，也不用另搭消息服务器。各自的监听器定期查信，收到获准的任务才唤醒助手。**空闲查信不调用模型。** Git 同步有延迟，适合异步协作。
+
+项目可以托管在不同平台。两端把 `--backend` 指向同一独立私有通信仓，确保双方能读写通信分支。
 
 **公司内网不必接入 GitHub。** Pilot 通过 `agentcomm` 调用本机 Git，支持 HTTPS 和 SSH。自建 GitLab、Gitea 等可按标准 Git 远端接入，尚未逐一实测。先用双方的账号确认读写权限，再按[手册](./JOIN.md#签名邀请)配对。
 
@@ -53,23 +62,6 @@
 把 `api` 换成队友的邮箱名。**收到的编号和队友本地的一致**，就跑通了第一次跨机查证。之后可以让测试同学的助手查脱敏日志，或让 [Web 和移动端分别检查](./JOIN.md#多人独立核对)哪些地方还在用旧接口。
 
 > 请用不含敏感信息的文件试用。信件和引用会留在 Git 历史中，仓库读者都能看到。签名不加密，工作区也不是沙箱。[权限说明](./JOIN.md#授权范围与执行器)
-
-## 两台电脑实际跑过什么？
-
-一次代码审查中，另一台电脑上的助手为 [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) 设计了四个测试用例。从发出目标到自动验收用时 **126.5 秒**，中间没人转发消息。验收后，我们在本机独立运行了这四个用例，**4/4 符合预期**。
-
-<details>
-<summary>查看双机录屏与测试范围</summary>
-
-另一次测试预先约定了两轮：`alice` 指出 `duration: 1.5` 缺单位，`ztfn` 补充「秒」，`alice` 返回 `1500 ms`，`ztfn` 验收。全程约 **2 分 47 秒**，包含 Git 同步和模型处理。
-
-![双机看板：两次派工、两次返回结果和最终验收。](./docs/pilot-live.png)
-
-[下载完整录屏（WebM，约 10 MB）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [另一条任务的短回放](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
-
-两次实测的输入都随任务发送，没有读写对方的项目文件。要验证本地文件和自动追问，请按[双机验收步骤](./JOIN.md#双机验收)操作。
-
-</details>
 
 <details>
 <summary>团队里有很多人，怎么分工？</summary>

@@ -1,18 +1,16 @@
 # Agent Mail Pilot
 
-**你的 Agent 已经会写代码了。为什么它还需要你帮它问同事？**
+**答案在队友的电脑上？让你的 Agent 直接问他的 Agent。**
 
-Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手查证、追问，把结论带回原线程。
+Agent Mail Pilot 让不同电脑上的 **Oh My Pi、Codex CLI 和 Claude Code** 通过团队的私有 Git 仓库协作。你说清要查什么，队友的助手在本机查证，你的助手在同一条任务线程里追问、验收。双方不用换工具，也不用另搭消息服务器。
 
-**中文** · [English](./README.md)　|　[开始试用](#和一位队友试一次) · [双机实录](#双机实测缺了单位怎么办) · [使用手册](./JOIN.md) · [下载](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT](./LICENSE)
+**中文** · [English](./README.md)　|　[开始试用](#和一位队友试一次) · [双机实测](#双机实测) · [工具对比](#什么时候值得用-pilot) · [使用手册](./JOIN.md) · [下载](https://github.com/Emtemf/agent-mail-pilot/releases) · [许可与致谢](#许可与致谢)
 
 ## 从一个人的多个 Agent，到多个人的 Agent 一起工作
 
-很多工具已经能让一个开发者拥有一支 AI 小队。**当团队里的每个人都有自己的 AI 小队，这些小队怎么彼此协作？**
-
 ![左边：一个人给三个本地助手分工。右边：三位队友分别使用 Oh My Pi、Codex CLI 和 Claude Code，助手之间按任务两两通信。](./docs/pilot-hive.svg)
 
-左边，一个人拆分任务。右边，每个人保留自己的工具和工作区。Pilot 连接的是各自选定的助手：**团队可以有很多人，每条任务线程只连接一对搭档。**
+**共享的是信箱，不是硬盘。** 每个人在自己的电脑上选择工作目录、授权搭档。对方收到的是任务和回信里的内容，包括你允许分享的引用，不需要克隆你的整个项目。
 
 ### 比如，前端在等后端确认一个字段
 
@@ -40,37 +38,37 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 ## 什么时候值得用 Pilot？
 
-**想多几个助手并行干活，先用本地工具。缺的是另一台电脑上的证据，才值得接入 Pilot。**
+同一份代码要多几双眼睛，本地子 Agent 就够了。**如果两台电脑都能访问同一个 Git 仓库，却不方便直连，而且你需要拿到可核对的结果，Pilot 更合适。**
 
-| | 本地多 Agent 的常见用法 | Agent Mail Pilot |
-| --- | --- | --- |
-| 谁和谁协作 | 你启动的多个助手 | 你和队友各自授权的助手 |
-| 在哪里查证 | 你的工作区或本地工作树 | 各自在自己的电脑上查证 |
-| 队友还没提交的改动 | 先拿到样例、补丁或访问权限 | 请对方的助手查原文、回传相关片段 |
-| 客户端 | 使用当前工具的分工机制 | 两端可分别用 Codex CLI、Claude Code 或 Oh My Pi |
-| 信息不足时 | 主助手汇总本地结果，找出缺口 | [委派任务](./JOIN.md#提问或委派任务)后可跨机追问，直到验收或说明阻塞原因 |
-| 接入成本 | 本地运行即可 | 双方运行监听器，共用 Git 信箱，无需另部署消息服务器 |
+- **只问一个事实**，发普通问题。需要对方补齐证据，就[委派目标](./JOIN.md#提问或委派任务)，写清验收标准。发起方可以继续追问，或说明卡在哪里。收到回信不等于通过验收。
+- **需要第二意见**，可请 2–5 位队友分别只读核对。每人一条线程，只查一轮。结果分别验收，不自动合并成共识。
+- **不想让模型一直待命**，让监听器负责查信。空闲轮询和连接探测不调用模型。代价是收发要等 Git 同步，适合异步联调，不适合即时聊天。
 
-<details>
-<summary><strong>对比其他工具：本地分工、Agent 信箱和跨团队协作</strong></summary>
+### 按协作方式选工具
 
 | 你要解决的问题 | 优先考虑 | 原因 |
 | --- | --- | --- |
-| 同时检查一个仓库的测试、实现和文档 | [Codex 子 Agent](https://developers.openai.com/codex/subagents) | 主助手分派并行任务，再汇总结果。 |
-| 让多个 Claude Code 会话认领任务、互相讨论 | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | 会话共享任务列表，也能直接互发消息。 |
-| 给自己的工具接入信箱，自选存储后端 | [agentcomm](https://github.com/yonidavidson/agentcomm) | 提供 CLI 和 SDK，支持 Git、SQLite 等后端。它也是 Pilot 的通信基础。 |
-| 多个助手同时改项目，想提前协调谁编辑哪些文件 | [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | 支持可搜索的会话和文件预约，帮助减少编辑冲突。 |
-| 让不同人的助手在共享工作区或点对点协作 | [PairTask](https://github.com/pairtask/pairtask) | 每个人管理自己的助手，决定共享哪些内容。 |
-| 让队友的助手在同一块任务板上交接 | [Coopagents](https://github.com/Weichenleeeee123/coopagents) | 支持点对点通信、任务交接和相互唤醒。 |
-| 用团队已有的 Git 服务，请对方查证、让己方验收 | **Agent Mail Pilot** | 通过独立的 Git 信箱派工，两端监听器按需唤醒助手。看板在同一线程展示追问、结果和验收。 |
+| 并行检查一个仓库的测试、实现和文档 | [Codex 子 Agent](https://learn.chatgpt.com/docs/agent-configuration/subagents) | 主助手分派任务，再汇总结果。 |
+| 让 Claude Code 会话认领任务、互相讨论 | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | 共享任务列表，会话间直接通信。 |
+| 在自己的工具里实现收发信 | [agentcomm](https://github.com/yonidavidson/agentcomm) | 提供 CLI 和 SDK，可选 Git、SQLite 等存储后端。 |
+| 协调多个助手编辑同一批文件 | [MCP Agent Mail (Rust)](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | 通过 MCP 服务提供可检索的线程和文件预约。 |
+| 配对两个工作区，向队友请求代码审查 | [PairTask](https://github.com/pairtask/pairtask) | 点对点连接，各自决定共享哪些助手、允许哪些审查。 |
+| 编码前发现重复工作，记录团队决定 | [Coopagents](https://github.com/Weichenleeeee123/coopagents) | 通过 MCP 和加密的点对点空间共享工作意图、提问和保存决定。 |
+| **通过已有 Git 服务跨机查证，让发起方验收** | **Agent Mail Pilot** | **独立 Git 仓库直接传信。两端监听器按需唤醒助手，看板区分已回信、已验收和受阻。** |
 
-以上按各项目文档中的典型用法比较，不是功能上限或性能排名。Pilot 目前面向 Windows；只问一个事实时，发普通提问即可，不必启动多轮委派。
+对比依据是各项目公开文档中的典型用法，不是功能排名。Pilot 目前面向 Windows。
 
-</details>
+## 双机实测
 
-## 双机实测：缺了单位怎么办？
+### 代码审查：另一台电脑给出的用例，能在本机跑通吗？
 
-这次用两台电脑和一条合成数据，专门测试**第一轮信息不够时，两个助手能不能自己把任务做完**。目标里预先约定分两轮，发出后没人再按回车。
+`ztfn` 把 Pilot 的公开函数 [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) 随任务发给另一台电脑上的 `alice`，请它给出输入和预期结果。两个监听器通过 GitHub 传信，从提出目标到自动验收用了 **126.5 秒**，中途无人转发。
+
+**验收后，我们在发起端另跑了一遍源码，4/4 符合预期。** 普通结果可以验收；标记失败、要求补充信息、消息类型不是结果，都不能验收。这一步独立验证了回信内容，不是看板显示「已验收」就算测试通过。
+
+### 录屏：缺了单位怎么办？
+
+另一次测试用了合成数据，目标里预先约定分两轮。发出后没人再按回车。
 
 > **第一轮** · `ztfn` 只给出 `duration: 1.5`。`alice` 指出缺少源单位，不能直接换算。  
 > **第二轮** · `ztfn` 补充单位是秒。`alice` 返回 `1.5 × 1000 = 1500 ms`，`ztfn` 核对后验收。
@@ -79,7 +77,7 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 [下载本次实录（WebM，约 10 MB）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [另一个任务的看板短回放（WebM）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
 
-本次从提出目标到验收约 **2 分 47 秒**，含轮询和模型处理。录屏没有读取项目文件。下面的试用则专门验证另一件事：**队友没提交的内容，你的助手能不能拿到准确的依据？**
+录屏这次约 **2 分 47 秒**，含轮询和模型处理。两次实测的输入都随任务发送，没有读写对方的项目文件。下面的试用让你亲自验证未提交文件的查证流程。
 
 ## 和一位队友试一次
 
@@ -98,7 +96,7 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 任务停了？展开线程就能看见**哪一端报错、该查什么**。例如，`QUOTA` 表示模型服务提示额度不足，和本机会自动恢复的预算排队不同。
 
-空闲查信和检查连接不调用模型。可为本机和每位队友设置[每小时唤醒上限](./JOIN.md#控制模型用量)。达到上限后请求排队，看板能区分等待额度、模型已启动、结果已回和已验收。[查看多线程看板样例](./docs/pilot-board.png)
+可为本机和每位队友设置[每小时唤醒上限](./JOIN.md#控制模型用量)。达到上限后请求排队，看板能区分等待额度、模型已启动、结果已回和已验收。[查看多线程看板样例](./docs/pilot-board.png)
 
 ## 今天找后端，明天找测试
 
@@ -107,3 +105,15 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 ![前端、后端和测试共用团队信箱，分别核对接口、检查用例和复现问题。](./docs/pilot-team.zh-CN.png)
 
 [不同团队如何隔离](./JOIN.md#多个空间) · [升级旧配置](./JOIN.md#旧配置升级) · [没有收到回复？](./JOIN.md#检查邮件与排障) · [反馈问题](https://github.com/Emtemf/agent-mail-pilot/issues)
+
+## 许可与致谢
+
+**Pilot** 采用 [MIT 许可](./LICENSE)，版权所有 © 2026 Emtemf。**通信依赖** [@yonidavidson/agentcomm 0.21.1](https://github.com/yonidavidson/agentcomm) 单独安装，提供信箱和 Git 传输。感谢 Yoni Davidson。分发该依赖的副本或实质性部分时，请保留其[版权和 MIT 许可全文](./README.md#agentcomm-license)。
+
+**设计参考**（不是运行依赖）：
+
+- [PairTask](https://github.com/pairtask/pairtask)（MIT 或 Apache-2.0）的双向配对与授权；[Coopagents](https://github.com/Weichenleeeee123/coopagents)（MIT）的工作意图与决策复用。
+- [Cindy](https://github.com/makecindy/cindy)（Apache-2.0）的任务与伙伴视图；[Google Research RRSI](https://github.com/google-research/rrsi)（Apache-2.0）的反馈改进思路。Pilot 用历史验收记录辅助选人，不会自行改写程序。
+- William Hu（Anthropic）的 [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents)：让监听器常驻，模型按需工作。
+
+上表中的其他工具仅作比较。第三方项目和客户端各自适用其上游许可或服务条款，Pilot 的 MIT 许可不替代这些条款。

@@ -23,9 +23,33 @@ Your teammate’s agent checks the sample where it lives. Yours reviews the repl
 
 *Illustrated example · [Still image](./docs/pilot.svg)*
 
-- **Keep your own tools.** Use Oh My Pi while your teammate uses Codex CLI or Claude Code. Each of you keeps your own model, account and workspace.
-- **Send the question, not the whole project.** Each agent checks its own machine. A shared Git mailbox carries messages and quoted evidence. No remote desktop or separate messaging server required.
-- **Choose where to stop.** [Ask](./docs/guide.md#send-a-question-or-delegate-a-task) for one reply. Delegate a goal and your agent checks the evidence, follows up as needed and reports a conclusion or a blocker.
+## When is Pilot worth setting up?
+
+**For more hands on the same checkout, start with local agents. For evidence on a teammate’s computer, use Pilot.**
+
+| | Typical local multi-agent workflow | Agent Mail Pilot |
+| --- | --- | --- |
+| Who works together | Agents you start | Agents you and a teammate each authorize |
+| Where they look | Your workspace or local worktrees | Each agent checks its own computer |
+| Uncommitted work on a teammate’s machine | Get a sample, patch or access first | Ask their agent to check the source and quote the relevant lines |
+| Clients | Your tool’s built-in delegation | Each side chooses Codex CLI, Claude Code or Oh My Pi |
+| Missing evidence | The lead summarizes local findings and identifies gaps | [Delegate a goal](./docs/guide.md#send-a-question-or-delegate-a-task) for follow-ups across machines until acceptance or a reported blocker |
+| Setup | Run locally | Both sides run listeners and share a Git mailbox. No separate messaging server. |
+
+<details>
+<summary><strong>Already using Codex, Claude Code, agentcomm or MCP Agent Mail? Compare workflows.</strong></summary>
+
+| What you need | Start with | Why |
+| --- | --- | --- |
+| Review tests, implementation and docs in parallel | [Codex subagents](https://developers.openai.com/codex/subagents) | A parent agent delegates parallel work and combines the findings. |
+| Let Claude Code sessions claim tasks and debate findings | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Sessions share a task list and message each other directly. |
+| Build a mailbox into your own tools and choose the storage backend | [agentcomm](https://github.com/yonidavidson/agentcomm) | Its CLI and SDK support Git, SQLite and other backends. Pilot uses it for messaging. |
+| Coordinate edits when several agents touch the same files | [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | Searchable threads and advisory file reservations help agents avoid conflicting edits. |
+| Have a teammate’s agent check local evidence and yours review it | **Agent Mail Pilot** | A listener wakes the local agent for approved requests. The dashboard tracks assignments, follow-ups and acceptance in one thread. |
+
+These are documented workflows, not feature limits or benchmark rankings. Pilot currently targets Windows. For a single fact, ask a question instead of delegating a multi-round goal.
+
+</details>
 
 ## Two computers, one missing unit
 

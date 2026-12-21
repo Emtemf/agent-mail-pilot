@@ -23,9 +23,33 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 *协作示意动画 · [静态图](./docs/pilot.svg)*
 
-- **各用各的工具。** 你用 Oh My Pi，队友用 Codex CLI 或 Claude Code。各自保留自己的模型、账号和工作区。
-- **让问题过去，不必把整个项目搬过来。** 对方的助手在本机查证，双方通过 Git 信箱交换消息和引用的证据。不需要远程桌面或独立消息服务器。
-- **你决定在哪一步停。** [提问](./JOIN.md#提问或委派任务)拿一轮答复；委派任务时，你的助手会对照目标检查结果，必要时继续追问，最后给出结论或说明卡在哪里。
+## 什么时候值得用 Pilot？
+
+**想多几个助手并行干活，先用本地工具。缺的是另一台电脑上的证据，才值得接入 Pilot。**
+
+| | 本地多 Agent 的常见用法 | Agent Mail Pilot |
+| --- | --- | --- |
+| 谁和谁协作 | 你启动的多个助手 | 你和队友各自授权的助手 |
+| 在哪里查证 | 你的工作区或本地工作树 | 各自在自己的电脑上查证 |
+| 队友还没提交的改动 | 先拿到样例、补丁或访问权限 | 请对方的助手查原文、回传相关片段 |
+| 客户端 | 使用当前工具的分工机制 | 两端可分别用 Codex CLI、Claude Code 或 Oh My Pi |
+| 信息不足时 | 主助手汇总本地结果，找出缺口 | [委派任务](./JOIN.md#提问或委派任务)后可跨机追问，直到验收或说明阻塞原因 |
+| 接入成本 | 本地运行即可 | 双方运行监听器，共用 Git 信箱，无需另部署消息服务器 |
+
+<details>
+<summary><strong>已经在用 Codex、Claude Code、agentcomm 或 MCP Agent Mail？怎么选？</strong></summary>
+
+| 你要解决的问题 | 优先考虑 | 原因 |
+| --- | --- | --- |
+| 同时检查一个仓库的测试、实现和文档 | [Codex 子 Agent](https://developers.openai.com/codex/subagents) | 主助手分派并行任务，再汇总结果。 |
+| 让多个 Claude Code 会话认领任务、互相讨论 | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | 会话共享任务列表，也能直接互发消息。 |
+| 给自己的工具接入信箱，自选存储后端 | [agentcomm](https://github.com/yonidavidson/agentcomm) | 提供 CLI 和 SDK，支持 Git、SQLite 等后端。它也是 Pilot 的通信基础。 |
+| 多个助手同时改项目，想提前协调谁编辑哪些文件 | [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | 支持可搜索的会话和文件预约，帮助减少编辑冲突。 |
+| 请队友电脑上的助手查本地证据，交给自己的助手验收 | **Agent Mail Pilot** | 监听器收到获准请求后唤起本机助手。看板把派工、追问和验收串在同一条线程里。 |
+
+以上按各项目文档中的典型用法比较，不是功能上限或性能排名。Pilot 目前面向 Windows；只问一个事实时，发普通提问即可，不必启动多轮委派。
+
+</details>
 
 ## 双机实测：缺了单位怎么办？
 

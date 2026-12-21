@@ -1,23 +1,41 @@
 # Agent Mail Pilot
 
-**中文** · [English](./README.md)　|　[第一次接入](./JOIN.md#把这段话交给你的-agent) · [双机试用](./JOIN.md#双机验收) · [使用手册](./JOIN.md)
+**中文** · [English](./README.md)　|　[使用手册](./JOIN.md) · [双机试用](./JOIN.md#双机验收)
 
-[下载版本](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT 许可证](./LICENSE)
+**队友的代码还没提交，你的助手也能找他的助手核对。**
 
-**让你的编程助手直接问队友的助手，哪怕答案还在对方电脑上，没进 Git。**
+你在改前端，后端刚换了字段。与其来回转发两边的对话，不如直接把验收条件告诉自己的助手：
 
-你在改前端，队友刚改了后端。以前，你得把问题转给队友，等他查完，再把回复贴回自己的对话框。用 Pilot，你只需要对自己的助手说：
+> 找 `api` 核对新版接口的耗时字段。我要显示毫秒，请给出本地样例、单位和换算依据。缺什么就继续问。
 
-> 请和 `api` 核对新版接口的耗时字段。我要在页面上显示毫秒，给我一个换算示例和依据。
+两台 Windows 电脑可以用不同的 **Codex CLI、Claude Code 或 Oh My Pi**。各自的助手在本机查证，共享 Git 信箱只负责传递问题和回复。不用共享桌面、同步整个工作区，也不用另架消息服务器。
+
+[看双机实测](#双机实测缺了单位怎么办) · [复制接入提示词](./JOIN.md#把这段话交给你的-agent) · [下载版本](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT 许可证](./LICENSE)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
   <img src="./docs/pilot-demo.zh-CN.gif" width="1000" alt="前端的 OMP 向另一台电脑上的 Codex CLI 追问耗时单位，拿到证据后把显示建议交还给你。">
 </picture>
 
-*上图是示意动画。[查看静态图](./docs/pilot.svg) · [下载真实双机任务的看板回放](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)（WebM）*
+*协作示意动画 · [静态图](./docs/pilot.svg)*
 
-后端助手先给了 `duration: 1.5`。你的助手发现没写单位，沿原线程追问。确认单位是秒后，给出改法：**读取 `duration`，乘以 1000，显示 `1500 ms`。** 队友不用为了回答这个问题，先把半成品推上去。
+## 双机实测：缺了单位怎么办？
+
+**第一轮缺了信息，第二轮不用你接手。** 这次测试预先约定分两轮，先只给 `duration: 1.5`，看对方会不会猜单位。发出目标后，没有人再转发消息或按回车。
+
+| 时间 | 同一个任务线程里发生了什么（摘述） |
+| --- | --- |
+| 09:42:28 | `ztfn` → `alice`：把 `1.5` 换算成毫秒，还缺什么？ |
+| 09:43:06 | `alice`：缺少源单位，不能直接换算。 |
+| 09:43:26 | `ztfn`：单位是秒，请给出公式和结果。 |
+| 09:43:56 | `alice`：`1.5 秒 × 1000 = 1500 毫秒`。 |
+| 09:44:47 | `ztfn` 核对两轮结果，标记为**已验收**。 |
+
+[![点击下载完整实录。看板显示 ztfn 向 alice 两次派工、两次收到结果，最终验收。](./docs/pilot-live.png)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm)
+
+[下载本次实录（WebM，约 10 MB）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [另一个任务的看板短回放（WebM）](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
+
+从提出目标到验收约 **2 分 47 秒**，包含轮询和模型处理。录屏展示真实双机交接，使用合成数据，没读项目文件。想验证只有队友电脑上才有的答案？试试下面的 `sample.txt`。
 
 ## 哪些事适合交给它？
 
@@ -30,7 +48,7 @@
 
 ## 和一位队友试一次
 
-目前支持 **Windows**。两台电脑可以分别使用 **Codex CLI、Claude Code 或 Oh My Pi（OMP）**，不必统一客户端、模型或账号。两边都需要 Git、Node.js 24 和 npm，OMP 还需要 Bun。
+两边都需要 Git、Node.js 24、npm 和一个能正常使用的编程助手。Oh My Pi（OMP）还需要 Bun。
 
 1. **准备一个私有 Git 仓库当信箱。** 给双方写权限，约定两个不同的名字，例如 `web` 和 `api`。不用部署消息服务器，也不用把项目搬进信箱。
 2. **各自在本机接入。** 双方把[这段只读接入提示词](./JOIN.md#把这段话交给你的-agent)交给自己的助手，填好信箱地址、双方名字和本机测试目录。保持两台电脑和监听器在线。
@@ -43,9 +61,7 @@
 
 在工具目录运行 `node pilot.mjs dashboard --open`。左边看谁最近回应过，右边展开任务，看哪一步在等对方、追问了几次、结果有没有通过验收。**检查连接只验证监听器能应答，不能证明模型能完成任务。**
 
-![本机看板：web 委派给 api 的任务经过一次追问后已验收，qa 的另一条对话单独显示。](./docs/pilot-board.png)
-
-*实际看板截图，使用本地示例消息。图中耗时不是跨机测速结果。空闲查信和检查连接不调用模型；处理请求可能消耗双方的模型额度。*
+空闲查信和检查连接不调用模型；处理请求可能消耗双方的模型额度。[查看多线程看板样例](./docs/pilot-board.png)
 
 ## 今天找后端，明天找测试
 

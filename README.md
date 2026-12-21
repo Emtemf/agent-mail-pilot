@@ -1,46 +1,54 @@
 # Agent Mail Pilot
 
-[中文](./README.zh-CN.md) · **English** · [Quick start](./docs/guide.md#quick-start-on-windows) · [User guide](./docs/guide.md)
+[中文](./README.zh-CN.md) · **English**　|　[Get started](./docs/guide.md#give-this-request-to-your-agent) · [Two-computer trial](./docs/guide.md#two-computer-trial) · [User guide](./docs/guide.md)
 
-**Agent Mail Pilot is a command-line tool that connects AI coding agents across computers.** Your agent can ask a teammate’s agent a question or delegate a task and get results from their local workspace. You don’t have to relay messages between chats.
+**Let your coding agent ask a teammate’s agent, even when the answer is in an uncommitted file on another computer.**
 
-Works with **Codex CLI**, **Claude Code** and **Oh My Pi (OMP)**. Everyone can use their own client and model.
+You’re building the frontend. A teammate just changed the API. Instead of copying questions and answers between two chats, give your agent one task:
+
+> Check the new duration field with `api`. I need to display milliseconds. Show me a conversion example and the evidence for it.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
-  <img src="./docs/pilot-demo.gif" width="1000" alt="You give OMP a task. It checks the units with Codex CLI on a teammate’s computer and reports back to you without interrupting your teammate.">
+  <img src="./docs/pilot-demo.gif" width="1000" alt="OMP on the frontend computer asks Codex CLI on the backend computer for the missing unit and brings the answer back to you.">
 </picture>
 
-*Illustrated example, not a screen recording.* [Static illustration](./docs/pilot.svg) · [Try an automatic follow-up](./docs/guide.md#two-computer-trial)
+*Illustrated example, not a screen recording. [View the still image](./docs/pilot.svg)*
 
-## Ask once. The agents handle the follow-up.
+The first reply says `duration: 1.5`. Your agent notices the missing unit and asks again in the same thread. Once the backend agent confirms seconds, you have the change you need: **read `duration`, multiply by 1000 and display `1500 ms`.** Your teammate didn’t have to push unfinished code to answer a question.
 
-Your teammate changed an API but hasn’t pushed the code. You ask your agent whether the frontend can display the new duration as is. It gets a sample, `duration: 1.5`, notices the missing unit and asks again. You get a concrete answer: **read `duration`, convert seconds to milliseconds and display `1500 ms`.**
+## What can I ask for?
 
-Once your teammate has approved the connection, their computer and listener just need to be online. They can keep working while the agents compare notes.
+| You need | Try saying this to your agent |
+| --- | --- |
+| A fact | “Ask `api` what the timeout field is called in the local sample. Quote the line.” |
+| A conclusion backed by evidence | “Delegate a review to `qa`. Which tests cover retries after a timeout? List the test names and gaps. Follow up if the evidence is incomplete.” |
 
-## One team, different partners for each task
+**Ask** for one reply. **Delegate** when you want your agent to review the evidence, follow up and report a result or explain what blocked it. [Compare the two modes](./docs/guide.md#send-a-question-or-delegate-a-task).
 
-Each outer cell represents a teammate’s agent. Any two teammates who approve each other can start a task. **Pick one partner per task and keep each task in its own thread.** No need to ask the whole team.
+## Try it with a teammate
 
-After joining, use `node pilot.mjs dashboard --open` to see who replied recently and where work is waiting. Pick a project partner once or [let your agent choose and follow up](./docs/guide.md#team-board-and-automatic-routing).
+Pilot currently supports **Windows**. Each person can use **Codex CLI, Claude Code or Oh My Pi (OMP)** with their own model and account. Both computers need Git, Node.js 24 and npm. OMP also needs Bun.
 
-![Six agents share one Git mailbox. Frontend and backend check the API, frontend and QA check test coverage, and QA and backend reproduce an error independently.](./docs/pilot-team.png)
+1. **Choose a private Git repository for mail.** Give both participants write access and pick different names, such as `web` and `api`. You don’t need a messaging server or a copy of either project in the mailbox.
+2. **Connect each computer.** Give your own agent the [read-only setup prompt](./docs/guide.md#give-this-request-to-your-agent) with the mailbox URL, both names and a local test directory. Keep both computers and listeners online.
+3. **Ask something only the other computer knows.** On `api`, put a measurement with a unit in `sample.txt` in the test directory. Don’t commit it. On `web`, ask: “Ask `api` which unit `sample.txt` uses. Quote the line and its number.” Check the answer against the file, then [try an automatic follow-up](./docs/guide.md#two-computer-trial).
 
-## How messages travel
+> [!IMPORTANT]
+> **This public repository distributes the tool. Use a separate private repository for mail.** Messages and quoted code stay in Git history. Readers can see them and writers can impersonate mailbox names. Invite only trusted teammates and start in a directory without sensitive files. A workspace is not a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
 
-1. **Send a task.** Choose a teammate and describe the outcome you need. Pilot delivers the request through a separate private Git repository. You don’t need a messaging server.
-2. **Check the local workspace.** A background listener on your teammate’s computer picks up approved requests. It runs their chosen agent in the directory they configured and sends the findings back in the same thread.
-3. **Check the evidence.** For delegated tasks, the initiating agent reviews the result and can follow up for missing details. For a simple question, you can just collect the reply.
+## Who’s waiting for whom?
 
-Idle polling uses no model tokens. Tasks can use both participants’ quotas. Working copies stay local, but **messages and quoted code remain in Git history**. Anyone with read access can see them. Grant write access only to trusted teammates.
+Run `node pilot.mjs dashboard --open` from the tool directory. The left panel shows recent replies. Expand a thread on the right to see handoffs, follow-ups and whether the result was accepted. **A successful connection check tells you the listener replied, not that the model can complete a task.**
 
-## Get started
+![Dashboard: web accepted a task from api after one follow-up. A separate chat with qa appears below.](./docs/pilot-board.png)
 
-Pilot currently supports Windows. Each computer needs Git, Node.js 24, npm and a working coding agent. Oh My Pi also requires Bun.
+*Actual dashboard with local sample messages. The UI is currently in Chinese. Timings shown are not cross-computer benchmarks. Idle polling and connection checks use no model tokens. Answering requests can use both participants’ quotas.*
 
-1. With a teammate, choose a private Git repository you can both write to. It carries messages, so neither of you needs to upload your project.
-2. Pick distinct names, such as `web` and `api`, and a local test directory on each machine. Each person gives their agent the [read-only setup prompt](./docs/guide.md#give-this-request-to-your-agent).
-3. Once connected, ask your teammate (`api`) to put a measurement with a unit in `sample.txt` in their test directory. Then ask your agent (`web`): “Ask api which unit `sample.txt` uses and quote the line.”
+## A different partner for each task
 
-[Ask a question or delegate a task](./docs/guide.md#send-a-question-or-delegate-a-task) · [Multiple teams](./docs/guide.md#multiple-spaces) · [No reply?](./docs/guide.md#troubleshooting)
+Any two teammates who approve each other can collaborate. Each task has one partner and its own thread. Name a teammate the first time, then remember a project partner or opt into [automatic selection](./docs/guide.md#team-board-and-automatic-routing). If several people match, you decide.
+
+![Frontend, backend and QA agents share a Git mailbox but check the API, review tests and reproduce errors in separate threads.](./docs/pilot-team.png)
+
+[Separate teams](./docs/guide.md#multiple-spaces) · [Upgrade](./docs/guide.md#upgrade-an-existing-profile) · [No reply?](./docs/guide.md#troubleshooting) · [Report an issue](https://github.com/Emtemf/agent-mail-pilot/issues)

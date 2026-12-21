@@ -179,12 +179,14 @@ test('watch follows an archived incoming chat and its failed RESPONSE overrides 
     assert.equal(result.id, question.id);
     assert.equal(result.state, 'RESPONSE');
     assert.equal(result.failed, true);
-    assert.equal(result.text, 'project unavailable');
+    assert.deepEqual(result.failure, { mailbox: 'alice', requestId: question.id, code: 'QUOTA' });
+    assert.match(result.text, /credit/);
+    assert.doesNotMatch(error.stdout + error.stderr, /PRIVATE_DETAIL/);
     assert.ok(!('progress' in result));
     return true;
   });
   await untilStatus(waiting, 'running');
-  await send('alice', 'bob', { type: 'RESPONSE', text: 'project unavailable', replyTo: question.id, failed: true });
+  await send('alice', 'bob', { type: 'RESPONSE', text: 'PRIVATE_DETAIL', replyTo: question.id, failed: true, failureCode: 'QUOTA' });
   await failed;
 });
 
@@ -464,11 +466,13 @@ test('watch identifies the failed delegate input, not the final BLOCKED receipt 
   const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
   const send = (from, to, body) => bus.send({ from, to, thread, subject, body: JSON.stringify({ text: 'test', ...body }) });
   const task = await send('alice', 'bob', { type: 'TASK', replyTo: id });
-  const result = await send('bob', 'alice', { type: 'RESULT', replyTo: task.id, failed: true, failure: { mailbox: 'carol' } });
-  await send('alice', 'bob', { type: 'BLOCKED', replyTo: result.id });
+  const result = await send('bob', 'alice', { type: 'RESULT', replyTo: task.id, failed: true,
+    failureCode: 'PRIVATE_CODE', failure: { mailbox: 'carol' } });
+  await send('alice', 'bob', { type: 'BLOCKED', replyTo: result.id, text: 'PRIVATE_DETAIL' });
   await assert.rejects(run('watch', '--thread', thread, '--request', id, '--timeout-ms', '4000'), error => {
     assert.equal(error.code, 2);
     assert.deepEqual(JSON.parse(error.stdout).failure, { mailbox: 'bob', requestId: task.id });
+    assert.doesNotMatch(error.stdout + error.stderr, /PRIVATE_|carol/);
     return true;
   });
 });

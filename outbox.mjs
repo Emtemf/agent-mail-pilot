@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { failureCode } from './execution-failure.mjs';
 
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const privateWrite = { flag: 'wx', mode: 0o600, flush: true };
@@ -73,12 +74,13 @@ export function createOutbox(backend, agent, workspace) {
         let body;
         if (interrupted) {
           console.error(`Reply generation interrupted for ${message.id}`);
-          body = await onFailure('interrupted');
+          body = await onFailure('INTERRUPTED');
         } else {
           try { body = validate(await generate(), message.id); }
           catch (error) {
-            console.error(`Reply generation failed for ${message.id}:`, error);
-            body = await onFailure('failed');
+            const code = failureCode(error?.code);
+            console.error(`Reply generation failed for ${message.id}: ${code}`);
+            body = await onFailure(code);
           }
         }
         // A crash during the write leaves any partial plaintext in the

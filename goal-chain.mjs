@@ -1,3 +1,5 @@
+import { failureInfo } from './execution-failure.mjs';
+
 export const taskLimit = goal => goal.readOnly === true ? 1 : 8;
 
 export function canAccept(result) {
@@ -9,7 +11,7 @@ export function canAccept(result) {
 export function failureSource(chain) {
   const failed = chain.find(item => item.envelope.failed === true &&
     (item.envelope.type === 'RESULT' || item.envelope.type === 'BLOCKED'));
-  if (failed) return { mailbox: failed.from, requestId: failed.envelope.replyTo };
+  if (failed) return failureInfo(failed);
 }
 
 // Follow causal links, not mailbox order or clocks on other machines.

@@ -217,6 +217,18 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 执行失败时，`watch` 和看板会指出报告失败的邮箱（`failure.mailbox`）及该端监听日志中的来信编号（`failure.requestId`）。例如 `web` 发出 `BLOCKED` 可能只是转述 `api` 的失败，请查 `api` 的日志。这个编号用于排障，续查仍用最初的 `id`。
 
+新版监听器的失败回执带 `failure.code`。例如 `api` 报 `QUOTA` 时，请在 `api` 端检查模型账户额度，不要重启 `web`。`deferred` 才是本机预算排队，会自动继续。`TIMEOUT` 是执行端超时，不是你停止等待。重新派工前先核对有无部分改动。
+
+| 错误码 | 在报告失败的一端检查 |
+| --- | --- |
+| `AUTH`、`PERMISSION` | 监听器所用账号的登录状态、执行权限和模型访问权 |
+| `QUOTA`、`RATE_LIMIT` | 服务商余额、用量上限或限流窗口 |
+| `NETWORK`、`SERVICE`、`TIMEOUT` | 代理、DNS、TLS、模型服务状态或执行时限 |
+| `MODEL`、`RUNNER`、`INVALID_REPLY` | 模型名称、客户端安装与启动参数、回复格式 |
+| `PROJECT_UNAVAILABLE`、`INTERRUPTED`、`EXECUTION_FAILED` | 项目授权、执行中断或未能分类的失败 |
+
+分类仅作排查提示。失败回执只使用预设说明，不转发执行器原始报错。旧版回信可能没有错误码；正常回答和任务证据仍会传入通信仓，勿包含密钥。
+
 `NEED_INFO` 表示对方列出了缺少的信息。`watch` 显示缺项数，协调者会在原线程补充或追问。保留原请求编号，等待最终结果，不要重复提交。
 
 `--wait`、`watch` 和看板区分 `received`（监听器接收）、`deferred`（预算排队）、`running`（开始调用模型）。开启预算时，受跟踪的聊天和执行端任务会报告排队或启动进度。未开预算的 Git 任务满 10 秒才发进度，短任务可能直接返回。进度回执五分钟后过期，不代表任务停止。归档不是验收，结果返回也不等于 `DONE`。等待超时用原线程续查，`BLOCKED` 后先检查有无部分改动。

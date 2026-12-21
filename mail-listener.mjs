@@ -12,6 +12,7 @@ import { wakeBudget } from './wake-budget.mjs';
 import { createOmpThreads } from "./omp-thread.mjs";
 import { createOutbox } from './outbox.mjs';
 import { canAccept, goalChain, taskLimit } from './goal-chain.mjs';
+import { failureInfo, failureText, runnerError, runnerReply } from './execution-failure.mjs';
 
 import { backend, cli, createInbox, gitSnapshot } from './git-inbox.mjs';
 const agent = process.env.AGENTCOMM_AGENT;
@@ -168,13 +169,22 @@ function runProcess(binary, args, input, phase, timeoutMs, message, completed = 
     }));
     void closed.then(() => { if (activeProcess === progress) activeProcess = undefined; });
     Promise.race([settled.then(() => "settled"), closed.then(({ code, signal }) => {
-      if (progress.timedOut) throw new Error(`${phase} timed out after ${timeoutMs}ms`);
-      if (!progress.settled && (code !== 0 || processError)) throw new Error(`${phase} failed: ${stderr.trim() || processError?.message || `exit ${signal ?? code}`}`);
+      if (progress.timedOut) {
+        if (phase === 'runner') throw runnerError('', 'TIMEOUT');
+        throw new Error(`${phase} timed out after ${timeoutMs}ms`);
+      }
+      if (!progress.settled && (code !== 0 || processError)) {
+        if (phase === 'runner') {
+          if (!child.pid && processError) throw processError;
+          return runnerReply(runner, stdout, true, stderr);
+        }
+        throw new Error(`${phase} failed: ${stderr.trim() || processError?.message || `exit ${signal ?? code}`}`);
+      }
       return "closed";
     })]).then(outcome => {
       if (outcome === "settled") activeProcess = undefined;
-      resolve(stdout);
-    }, reject);
+      resolve(phase === 'runner' ? runnerReply(runner, stdout) : stdout);
+    }).catch(reject);
   });
 }
 
@@ -191,20 +201,17 @@ async function runAgent(prompt, message, peer, workspace, access) {
     ? ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', allowWrite ? 'danger-full-access' : 'read-only', ...(allowWrite ? ['--enable', 'windows_sandbox_service', '--enable', 'experimental_windows_sandbox'] : ['--disable', 'shell_tool', '--disable', 'unified_exec']), ...(process.env.AGENTCOMM_CODEX_MODEL ? ['--model', process.env.AGENTCOMM_CODEX_MODEL] : []), '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-']
     : ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', ...(process.env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', process.env.AGENTCOMM_CLAUDE_SETTINGS] : []), ...(process.env.AGENTCOMM_CLAUDE_MODEL ? ['--model', process.env.AGENTCOMM_CLAUDE_MODEL] : []), '--permission-mode', allowWrite ? 'acceptEdits' : 'plan', '--add-dir', workspace, '--tools', access === 'chat' ? '' : allowWrite ? 'Read,Glob,Grep,Edit,Write' : 'Read,Glob,Grep', '--no-session-persistence'];
   // Some Codex builds keep running after the final turn event; deliver as soon as the turn completes.
-  const output = runner === 'codex'
-    ? await runProcess(binary, args, prompt, 'runner', runnerTimeoutMs, message, line => line.includes('"type":"turn.completed"'), workspace, access)
-    : await runProcess(binary, args, prompt, 'runner', runnerTimeoutMs, message, null, workspace, access);
-  let reply;
-  if (runner === 'codex') {
-    const events = output.trim().split(/\r?\n/).map(line => JSON.parse(line));
-    if (!events.some(event => event.type === 'turn.completed')) throw new Error('Codex did not complete the turn');
-    reply = events.findLast(event => event.type === 'item.completed' && event.item?.type === 'agent_message')?.item.text;
-  } else {
-    const result = JSON.parse(output);
-    if (!result.is_error) reply = result.result;
-  }
-  if (!reply?.trim()) throw new Error(`${runner} returned no reply`);
-  return reply.trim();
+  let cursor = 0;
+  const completed = runner === 'codex' ? output => {
+    let end;
+    while ((end = output.indexOf('\n', cursor)) !== -1) {
+      const line = output.slice(cursor, end);
+      cursor = end + 1;
+      if (/^\s*\{\s*"type"\s*:\s*"turn\.(?:completed|failed)"/.test(line)) return true;
+    }
+    return false;
+  } : null;
+  return runProcess(binary, args, prompt, 'runner', runnerTimeoutMs, message, completed, workspace, access);
 }
 
 function ompArgs(workspace, access) {
@@ -299,10 +306,8 @@ async function runTracked(prompt, message, peer, workspace, tracked, access) {
   finally { clearTimeout(timer); await notice; }
 }
 
-function failure(message, type, reason) {
-  const text = reason === 'project' ? 'Requested project unavailable or not approved. Check the project alias.' :
-    `Execution ${reason}. Verify any partial changes before submitting new work.`;
-  return { type, failed: true, text, replyTo: message.id };
+function failure(message, type, code) {
+  return { type, failed: true, failureCode: code, text: failureText(code), replyTo: message.id };
 }
 
 async function answerProbe(message, peer, project) {
@@ -376,7 +381,7 @@ async function respondToChat(message, body, peer, batch) {
       ["Newest message:", JSON.stringify(body)]),
   ].join("\n");
   const reply = await outbox.reply(message, peer, async () => {
-    if (!workspace) return failure(message, 'RESPONSE', 'project');
+    if (!workspace) return failure(message, 'RESPONSE', 'PROJECT_UNAVAILABLE');
     const text = await runTracked(prompt, message, peer, workspace, body.track === true, chatOnly ? 'chat' : 'read');
     return { type: 'RESPONSE', project: body.project, text, replyTo: message.id,
       ...(others.length ? { answers: others.map(m => m.id) } : {}) };
@@ -497,10 +502,10 @@ function readDecision(reply) {
   try {
     decision = parseReply(reply);
   } catch {
-    throw new Error("Coordinator did not return a JSON decision");
+    throw runnerError('', 'INVALID_REPLY');
   }
   if (!decisions.has(decision?.type) || !hasText(decision.text)) {
-    throw new Error("Coordinator decision must be TASK, DONE, or BLOCKED with text");
+    throw runnerError('', 'INVALID_REPLY');
   }
   return { type: decision.type, text: decision.text };
 }
@@ -564,9 +569,13 @@ async function handle(message, body, peer) {
     "Newest message:", JSON.stringify(body),
   ].join("\n");
   const reply = await outbox.reply(message, peer, async () => {
-    if (body.type === 'RESULT' && (body.failed === true || blockedReview)) return { type: 'BLOCKED', text: body.text, replyTo: message.id };
+    if (body.type === 'RESULT' && body.failed === true) {
+      const { code } = failureInfo({ from: peer, envelope: body });
+      return { type: 'BLOCKED', text: failureText(code), replyTo: message.id };
+    }
+    if (blockedReview) return { type: 'BLOCKED', text: body.text, replyTo: message.id };
     const tracked = !coordinating && goal.envelope.track === true;
-    if (!workspace || (!coordinating && body.project !== goal.envelope.project)) return failure(message, 'RESULT', 'project');
+    if (!workspace || (!coordinating && body.project !== goal.envelope.project)) return failure(message, 'RESULT', 'PROJECT_UNAVAILABLE');
     const answer = await runTracked(prompt, message, peer, workspace, tracked, access);
     const decision = coordinating ? readDecision(answer) : readResult(answer);
     if (decision.type === 'DONE' && !canAccept(body)) {

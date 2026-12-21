@@ -58,11 +58,13 @@ test('generator errors stay local and only the safe failure reply is replayed', 
   const generate = t.mock.fn(async () => { throw error; });
   const fail = t.mock.fn(fallback);
   for (const worker of [box, open()]) {
-    assert.deepEqual(await worker.reply(message, 'peer', generate, fail), fallback('failed'));
+    assert.deepEqual(await worker.reply(message, 'peer', generate, fail), fallback('EXECUTION_FAILED'));
   }
   assert.equal(generate.mock.callCount(), 1);
-  assert.deepEqual(fail.mock.calls.map(call => call.arguments), [['failed']]);
-  assert.ok(log.mock.calls.some(call => call.arguments.join(' ').includes(error.message)));
+  const diagnostics = log.mock.calls.map(call => call.arguments.join(' ')).join('\n');
+  assert.ok(diagnostics.includes(message.id));
+  assert.match(diagnostics, /EXECUTION_FAILED/);
+  assert.doesNotMatch(diagnostics, /private runner details/);
   const file = (await readdir(root, { recursive: true })).find(name => name.endsWith('.json'));
   assert.doesNotMatch(await readFile(join(root, file), 'utf8'), /private runner details/);
 });
@@ -92,10 +94,10 @@ test('a live process keeps its claim and a killed process leaves an interrupted 
     await exited;
   }
   for (const worker of [open(), box]) {
-    assert.deepEqual(await worker.reply(message, 'peer', generate, fail), fallback('interrupted'));
+    assert.deepEqual(await worker.reply(message, 'peer', generate, fail), fallback('INTERRUPTED'));
   }
   assert.equal(generate.mock.callCount(), 0);
-  assert.deepEqual(fail.mock.calls.map(call => call.arguments), [['interrupted']]);
+  assert.deepEqual(fail.mock.calls.map(call => call.arguments), [['INTERRUPTED']]);
 });
 
 test('a rejected fallback leaves the input recoverable without another execution', async t => {
@@ -103,7 +105,7 @@ test('a rejected fallback leaves the input recoverable without another execution
   t.mock.method(console, 'error', () => {});
   const generate = t.mock.fn(() => { throw new Error('runner stopped'); });
   await assert.rejects(box.reply(message, 'peer', generate, () => ({ ...answer, replyTo: 'other' })), /Invalid pending reply/);
-  assert.deepEqual(await open().reply(message, 'peer', generate, fallback), fallback('interrupted'));
+  assert.deepEqual(await open().reply(message, 'peer', generate, fallback), fallback('INTERRUPTED'));
   assert.equal(generate.mock.callCount(), 1);
 });
 
@@ -133,10 +135,10 @@ test('a failure saving the result permits only one recovery and no further model
     return fallback(reason);
   });
   try {
-    assert.equal(await Promise.race([started.promise, recovering]), 'interrupted');
+    assert.equal(await Promise.race([started.promise, recovering]), 'INTERRUPTED');
     await assert.rejects(box.reply(message, 'peer', generate, fallback), /already in progress/);
   } finally { finish.resolve(); }
-  assert.deepEqual(await recovering, fallback('interrupted'));
-  assert.deepEqual(await box.reply(message, 'peer', generate, fallback), fallback('interrupted'));
+  assert.deepEqual(await recovering, fallback('INTERRUPTED'));
+  assert.deepEqual(await box.reply(message, 'peer', generate, fallback), fallback('INTERRUPTED'));
   assert.equal(generate.mock.callCount(), 1);
 });

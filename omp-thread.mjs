@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { runnerError } from './execution-failure.mjs';
 
 const idleMs = 5 * 60 * 1000;
 const maxSessions = 2;
@@ -24,8 +25,10 @@ export function createOmpThreads(binary, args, timeoutMs) {
       }
       child.once("error", close);
       child.stdin.on("error", close);
-      child.once("close", (code, signal) => close(new Error(`OMP session exited (${signal ?? code})`)));
-      child.stderr.resume();
+      child.once('close', () => close(runnerError(pending?.stderr, 'RUNNER')));
+      child.stderr.setEncoding('utf8').on('data', chunk => {
+        if (pending) pending.stderr = (pending.stderr + chunk).slice(-4096);
+      });
       createInterface({ input: child.stdout }).on("line", line => {
         if (!pending) return;
         let event;
@@ -33,21 +36,24 @@ export function createOmpThreads(binary, args, timeoutMs) {
         pending.progress.lastOutput = "stdout";
         pending.progress.outputAt = performance.now();
         if (event.type === "response" && event.id === pending.id) {
-          if (!event.success) return close(new Error(`OMP rejected ${event.command}`));
+          if (!event.success) return close(runnerError(event.error ?? pending.stderr, 'INVALID_REPLY'));
           if (event.command === "negotiate_protocol") {
-            if (event.data?.protocolVersion !== 2) return close(new Error("OMP RPC protocol 2 required"));
+            if (event.data?.protocolVersion !== 2) return close(runnerError('', 'INVALID_REPLY'));
             child.stdin.write(JSON.stringify({ type: "get_state", id: pending.id }) + "\n");
           } else if (event.command === "get_state") {
             sessionId = event.data?.sessionId;
-            if (!sessionId) return close(new Error("OMP returned no session ID"));
+            if (!sessionId) return close(runnerError('', 'INVALID_REPLY'));
             pending.send();
           }
         } else if (event.type === "agent_end") {
           const answer = event.messages?.findLast(item => item.role === "assistant");
+          if (answer?.stopReason === 'error' || answer?.errorMessage) {
+            return close(runnerError(answer.errorMessage || pending.stderr));
+          }
           pending.reply = answer?.content?.filter(item => item.type === "text").map(item => item.text).join("").trim();
         } else if (event.type === "prompt_result" && event.id === pending.id) {
           if (event.status !== "completed" || !event.sessionSettled || !pending.reply) {
-            return close(new Error(`OMP turn did not settle with a reply (${event.status})`));
+            return close(runnerError(event.error ?? event.errorMessage ?? pending.stderr, 'INVALID_REPLY'));
           }
           pending.finish(null, pending.reply);
         }
@@ -60,10 +66,10 @@ export function createOmpThreads(binary, args, timeoutMs) {
           const deadline = setTimeout(() => {
             state.timedOut = true;
             onStart();
-            close(new Error(`runner timed out after ${timeoutMs}ms`));
+            close(runnerError('', 'TIMEOUT'));
           }, timeoutMs);
           pending = {
-            id: messageId, progress: state,
+            id: messageId, progress: state, stderr: '',
             send() {
               console.log(`OMP turn: peer=${peer} thread=${thread} message=${messageId} session=${sessionId} pid=${child.pid}`);
               child.stdin.write(JSON.stringify({ type: "prompt", id: messageId, message: text }) + "\n");

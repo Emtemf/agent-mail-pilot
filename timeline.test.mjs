@@ -79,6 +79,8 @@ test('missing inputs, execution failures and explicit blocks expose only fixed r
     [[goal, task, missing, block], 'BLOCKED', 'NEED_INFO'],
     [[goal, task, result, block], 'BLOCKED', 'BLOCKED'],
     [[goal, task, failed, block], 'BLOCKED', 'EXECUTION_FAILED'],
+    [[goal, task, mail('r', 'RESULT', 'bob', 'alice', 30, { replyTo: 't', failed: true, failureCode: 'AUTH' }), block], 'BLOCKED', 'AUTH'],
+    [[question, mail('a', 'RESPONSE', 'bob', 'alice', 40, { replyTo: 'q', failed: true, failureCode: secret })], 'BLOCKED', 'EXECUTION_FAILED'],
     [[question, project], 'BLOCKED', 'PROJECT_UNAVAILABLE'],
   ]) {
     const [row] = view(messages).threads;

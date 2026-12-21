@@ -1,4 +1,5 @@
 import { failureSource, goalChain } from './goal-chain.mjs';
+import { failureInfo } from './execution-failure.mjs';
 
 const isName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
 const hasText = value => typeof value === 'string' && value.trim().length > 0;
@@ -110,12 +111,6 @@ function charge(row, actor, ms) {
   else row.localMs += Math.max(0, ms);
 }
 
-function failure({ text }) {
-  if (text.startsWith('Requested project unavailable or not approved.')) return 'PROJECT_UNAVAILABLE';
-  if (text.startsWith('Execution interrupted.')) return 'INTERRUPTED';
-  return 'EXECUTION_FAILED';
-}
-
 function goalSummary(goal, business, agent, now, activity) {
   const row = summary(goal, agent, 'goal');
   step(row, goal);
@@ -141,8 +136,7 @@ function goalSummary(goal, business, agent, now, activity) {
     if (type === 'RESULT') activity(item);
     if (type === 'BLOCKED' || failed) {
       row.state = 'BLOCKED';
-      if (previous.failed) row.reason = failure(previous);
-      else if (failed) row.reason = failure(item.envelope);
+      if (source) row.reason = source.code ?? 'EXECUTION_FAILED';
       else if (previous.needInfo) row.reason = 'NEED_INFO';
       else row.reason = text.startsWith('Task limit reached (') ? 'TASK_LIMIT' : 'BLOCKED';
     } else if (needInfo) row.reason = 'NEED_INFO';
@@ -170,6 +164,7 @@ function chatSummary(questions, replies, agent, now, activity) {
     // Match each answer to its own turn. Idle time between turns is excluded.
     row.state = 'CHAT';
     delete row.reason;
+    delete row.failure;
     if (!response) {
       if (question === questions.at(-1)) {
         charge(row, question.to, now - question.at);
@@ -181,7 +176,10 @@ function chatSummary(questions, replies, agent, now, activity) {
     charge(row, question.to, response.at - question.at);
     activity(response);
     row.state = response.envelope.failed ? 'BLOCKED' : 'RESPONSE';
-    if (response.envelope.failed) row.reason = failure(response.envelope);
+    if (response.envelope.failed) {
+      row.failure = failureInfo(response);
+      row.reason = row.failure.code ?? 'EXECUTION_FAILED';
+    }
   }
   return row.ambiguous ? ambiguous(row) : row;
 }

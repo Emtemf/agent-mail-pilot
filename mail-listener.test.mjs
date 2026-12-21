@@ -26,6 +26,11 @@ function answer(prompt) {
   const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
   if (Array.isArray(incoming)) return incoming.map(item => item.text).join(' + ');
   if (incoming.type === 'GOAL' && incoming.text === 'premature') return JSON.stringify({type:'DONE', text:'no evidence'});
+  if (incoming.type === 'GOAL' && incoming.text === 'failed run') return JSON.stringify({type:'TASK', text:'unavailable'});
+  if (incoming.type === 'TASK' && incoming.text === 'unavailable') {
+    emit({ type:'agent_end', messages:[{ role:'assistant', stopReason:'error', errorMessage:'HTTP 429 insufficient_quota /private/path FAKE_KEY', content:[{type:'text',text:'partial output'}] }] });
+    return;
+  }
   if (incoming.type === 'GOAL' && incoming.text.includes('identify the source')) return JSON.stringify({type:'TASK', text:'locate report'});
   if (incoming.type === 'TASK' && incoming.text === 'locate report') {
     if (process.env.AGENTCOMM_BACKEND.startsWith('git+')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 11000);
@@ -57,6 +62,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   emit({ type:'response', command:command.type, id:command.id, success:true, data:{ sessionId:id, protocolVersion:2 } });
   if (command.type !== 'prompt') return;
   const text = answer(command.message);
+  if (text === undefined) return;
   emit({ type:'agent_end', messages:[{ role:'assistant', content:[{ type:'text', text }] }] });
   emit({ type:'prompt_result', id:command.id, status:'completed', sessionSettled:true });
 });
@@ -356,6 +362,15 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     assert.deepEqual(packets.map(b => b.type), ['TASK','BLOCKED']);
     assert.equal(packets[0].project, 'missing');
     assert.match(packets[1].text, /not approved/);
+    const goal = await send('alice','alice','provider-error',{type:'GOAL',peer:'bob',text:'failed run'});
+    await waitFor(async () => (await messages('read','bob')).some(m => m.thread === goal.thread && JSON.parse(m.body).type === 'BLOCKED'), 20000);
+    const exchange = [...await messages('read','alice'), ...await messages('read','bob')].filter(m => m.thread === goal.thread);
+    const bodies = exchange.map(m => JSON.parse(m.body));
+    const error = bodies.find(b => b.type === 'RESULT');
+    assert.equal(error.failed, true);
+    assert.equal(error.failureCode, 'QUOTA');
+    assert.equal(bodies.find(b => b.type === 'BLOCKED').text, error.text);
+    assert.doesNotMatch(JSON.stringify(exchange) + logs.get('router'), /FAKE_KEY|private\/path|insufficient_quota|partial output/);
   }
   const first = await runGoal("alice", "bob");
   const late = await send("bob", "alice", first.thread, { type: "RESULT", text: JSON.stringify(evidence.bob), replyTo: first.firstTask });

@@ -5,6 +5,7 @@ import { mailVerifier, peerAccess, strictProfile } from './identity.mjs';
 import { on } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { failureSource, goalChain } from './goal-chain.mjs';
+import { failureInfo, failureText } from './execution-failure.mjs';
 import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
 import { resolveRoute, requirePeer } from './routing.mjs';
 import { load } from './pilot-spaces.mjs';
@@ -153,8 +154,12 @@ function traceChat({ chats, progress }, agent, thread, seed) {
   }
   const receipt = { id, thread, from, peer };
   if (!reply) return pending({ ...receipt, state: 'queued' }, question, progress);
-  return { ...receipt, state: 'RESPONSE', messageId: reply.id, text: reply.envelope.text,
-    ...(reply.envelope.failed === true ? { failed: true } : {}) };
+  const response = { ...receipt, state: 'RESPONSE', messageId: reply.id };
+  if (reply.envelope.failed === true) {
+    const failure = failureInfo(reply);
+    return { ...response, failed: true, failure, text: failureText(failure.code) };
+  }
+  return { ...response, text: reply.envelope.text };
 }
 
 // Order by causality, not filenames or clocks on different machines. The
@@ -196,12 +201,12 @@ export function trace(snapshot, agent, thread, seed, request) {
     // Mail can contain sensitive data and control characters. Report only the count.
     if (Array.isArray(missing) && missing.length && missing.every(hasText)) receipt.missingCount = missing.length;
   }
-  if (terminal(state)) receipt.text = latest.envelope.text;
   const failure = failureSource(chain);
   if (failure) receipt.failure = failure;
+  if (terminal(state)) receipt.text = failure ? failureText(failure.code) : latest.envelope.text;
   if (terminal(state) && goal.envelope.readOnly === true) {
     const result = chain.at(-2);
-    if (result?.envelope.type === 'RESULT') receipt.result = { id: result.id, text: result.envelope.text };
+    if (result?.envelope.type === 'RESULT' && !result.envelope.failed) receipt.result = { id: result.id, text: result.envelope.text };
   }
   return receipt;
 }
@@ -331,7 +336,10 @@ export async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = fa
   const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
   const status = () => {
     const { state = 'checking mailbox', progress, missingCount } = current ?? {};
-    if (current?.failure) return `${state} (failure reported by ${current.failure.mailbox}, check listener log for ${current.failure.requestId})`;
+    if (current?.failure) {
+      const { mailbox, requestId, code } = current.failure;
+      return `${state} (${code ?? 'EXECUTION_FAILED'} reported by ${mailbox}, check listener log for ${requestId})`;
+    }
     if (missingCount) return `${state} (NEED_INFO, ${missingCount} missing input${missingCount === 1 ? '' : 's'}, awaiting coordinator follow-up)`;
     return progress?.expires > Date.now() ? `${state} (${progress.stage})` : state;
   };

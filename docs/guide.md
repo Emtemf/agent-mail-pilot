@@ -218,6 +218,18 @@ Try the [two-computer trial](#two-computer-trial) to verify automatic follow-ups
 
 For execution failures, `watch` and the board identify the reporting mailbox (`failure.mailbox`) and the incoming ID to look up in its listener log (`failure.requestId`). A `BLOCKED` from `web` can relay a failure from `api`; check the latter’s log. Resume watching with the original `id`, not the log ID.
 
+Updated listeners also provide `failure.code`. If `api` reports `QUOTA`, check its provider account rather than restarting `web`. Only local budget deferrals (`deferred`) resume automatically. `TIMEOUT` is an execution deadline, not a watch timeout. Check for partial changes before resubmitting.
+
+| Code | Check on the reporting machine |
+| --- | --- |
+| `AUTH`, `PERMISSION` | Listener account login, executable permissions and model access |
+| `QUOTA`, `RATE_LIMIT` | Provider credit, usage limits or retry window |
+| `NETWORK`, `SERVICE`, `TIMEOUT` | Proxy, DNS, TLS, model service health or execution deadline |
+| `MODEL`, `RUNNER`, `INVALID_REPLY` | Model name, client installation, launch options and reply format |
+| `PROJECT_UNAVAILABLE`, `INTERRUPTED`, `EXECUTION_FAILED` | Project approval, interrupted work or an unclassified failure |
+
+Codes are diagnostic hints. Failure receipts use fixed descriptions instead of forwarding raw runner errors. Older replies may lack a code. Normal answers and task evidence still travel through the mailbox; keep secrets out of them.
+
 `NEED_INFO` means the peer identified missing inputs. `watch` shows the count while the coordinator supplies details or follows up on the same thread. Keep the request ID and wait for a final result without resubmitting.
 
 `--wait`, `watch` and the board distinguish `received` (listener receipt), `deferred` (waiting for budget) and `running` (model invocation started). With budgets enabled, tracked chats and delegated tasks report deferral or startup. Otherwise Git work reports progress after ten seconds and short tasks can return directly. Progress expires after five minutes even if work continues. Archival is not acceptance, nor is a returned result `DONE`. Resume the same thread after a timeout. After `BLOCKED`, check for partial changes before submitting new work.

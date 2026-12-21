@@ -24,7 +24,12 @@ const health={healthy:'监听正常',degraded:'监听异常',unknown:'监听未�
 const states={GOAL:'等待协调',TASK:'等待结果',RESULT:'结果已回 · 待验收',CHAT:'等待答复',RECEIVED:'监听器已接收',DEFERRED:'预算排队',STARTED:'模型已启动',DONE:'已验收',BLOCKED:'已阻塞',RESPONSE:'已答复',AMBIGUOUS:'记录冲突'};
 const receipts={received:'监听器已接收',deferred:'预算排队',running:'模型已启动'};
 const verbs={GOAL:'提出目标',TASK:'派发任务',RESULT:'返回结果',CHAT:'发问',RESPONSE:'答复',BLOCKED:'阻塞',DONE:'验收'};
-const reasons={NEED_INFO:'缺少信息',PROJECT_UNAVAILABLE:'项目未授权或不可用',INTERRUPTED:'执行中断',EXECUTION_FAILED:'执行失败',TASK_LIMIT:'达到追问上限',BLOCKED:'协调方报告阻塞'};
+const reasons={
+  NEED_INFO:'缺少信息', PROJECT_UNAVAILABLE:'项目未授权或不可用', INTERRUPTED:'执行中断', EXECUTION_FAILED:'执行失败',
+  TASK_LIMIT:'达到追问上限', BLOCKED:'协调方报告阻塞', AUTH:'模型认证失败', PERMISSION:'访问被拒绝',
+  QUOTA:'模型服务额度不足', RATE_LIMIT:'模型服务限流', NETWORK:'模型连接失败', TIMEOUT:'执行超时',
+  SERVICE:'模型服务异常', MODEL:'模型不可用', RUNNER:'执行器启动失败', INVALID_REPLY:'回复格式异常',
+};
 const stale=t=>['GOAL','TASK','RESULT','CHAT','RECEIVED','DEFERRED','STARTED'].includes(t.state)&&Date.now()-t.updatedAt>=86400000;
 const category=t=>['DONE','RESPONSE'].includes(t.state)?'完成':['BLOCKED','AMBIGUOUS','DEFERRED'].includes(t.state)||t.reason||stale(t)?'需关注':'进行中';
 const used=b=>`${b.used} / ${b.limit??'不限'}`;
@@ -61,13 +66,26 @@ function handoff(a,s){
   for(const r of a.receipts||[])path.push(`<span class="receipt ${r.stage==='deferred'?'warn':''}">${receipts[r.stage]}<small>${time(r.at)}</small></span>`);
   return path.join(' → ');
 }
-const solutions={NEED_INFO:'请协调方检查缺少的输入，补充可分享的信息后再继续；缺少信息的结果不能验收。',PROJECT_UNAVAILABLE:'请执行方核对项目别名、授权和工作区；可用 probe --peer 成员 --project 别名 检查。',INTERRUPTED:'请先检查已有改动和监听器日志，确认没有重复执行风险后再提交。',EXECUTION_FAILED:'请检查模型登录、执行器和超时日志，核对已有改动后再重试。',TASK_LIMIT:'请检查已有证据，缩小目标或补足输入后另开任务。',BLOCKED:'请用 watch 查看阻塞原因，与协调方确认下一步。'};
+const solutions={
+  NEED_INFO:'请协调方检查缺少的输入，补充可分享的信息后再继续；缺少信息的结果不能验收。',
+  PROJECT_UNAVAILABLE:'请执行方核对项目别名、授权和工作区；可用 probe --peer 成员 --project 别名 检查。',
+  INTERRUPTED:'请先检查已有改动和监听器日志，确认没有重复执行风险后再提交。',
+  EXECUTION_FAILED:'请检查模型登录、执行器和超时日志，核对已有改动后再重试。',
+  TASK_LIMIT:'请检查已有证据，缩小目标或补足输入后另开任务。', BLOCKED:'请用 watch 查看阻塞原因，与协调方确认下一步。',
+  AUTH:'核对运行监听器的账号是否已登录、凭据是否过期。不要把密钥发到信箱。',
+  PERMISSION:'检查执行器的运行权限和账号对所选模型的访问权限。',
+  QUOTA:'检查模型服务的余额和用量上限。这不是本机唤醒预算排队，额度恢复后不会自动重发。',
+  RATE_LIMIT:'查看模型服务的限流窗口，避免立即重复提交。', NETWORK:'检查模型服务地址、代理、DNS 和 TLS 证书。',
+  TIMEOUT:'检查执行时限和模型响应耗时。重新派工前先核对已有改动。', SERVICE:'检查模型服务是否可用。',
+  MODEL:'核对模型名称和服务商提供的模型列表。', RUNNER:'检查执行器安装、路径和启动参数。',
+  INVALID_REPLY:'检查执行器版本、输出格式和协调方的决策格式。',
+};
 function guidance(t,s){
   if(t.state==='AMBIGUOUS')return '同一线程有冲突记录，无法确认进度。请核对空间、线程和请求编号，不要据此验收。';
   const last=t.steps.at(-1), local=last.from!==s.mailbox;
   const receiver=local?'本机':'对端';
   if(t.state==='DEFERRED')return `${last.type==='RESULT'?'结果已返回，等待协调方处理。':''}${receiver}报告唤醒预算不足。请保持${receiver}监听器运行，等待额度释放后继续；无需重发。`;
-  if(t.failure)return `${t.failure.mailbox} 报告失败。请在该端监听日志里查 ${t.failure.requestId}。${solutions[t.reason]}`;
+  if(t.failure)return `${t.failure.mailbox} 报告 ${t.reason}。${solutions[t.reason]} 在该端监听日志中查 ${t.failure.requestId}。`;
   if(t.reason)return solutions[t.reason];
   switch(t.state){
     case 'GOAL': return '目标已写入协调方信箱，还没有派工记录。请检查协调方监听器状态、预算和模型配置。';

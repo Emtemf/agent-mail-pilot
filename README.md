@@ -1,13 +1,57 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-<p align="center"><strong>Two people. Two machines. Let your coding agents work together.</strong></p>
-<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#signed-invitations">Pair with a teammate</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Download the recorded run</a></p>
+<p align="center"><strong>Let your coding agent work with a teammate’s agent without relaying messages between chats.</strong></p>
+<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#signed-invitations">Setup guide</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Recorded run (WebM)</a></p>
 
-You have the failed request ID. Your teammate has the logs. Instead of copying questions and answers between two chats, **ask once. Your agents can match the run, check the logs and bring back the exact line.**
+Last night’s regression suite failed. You have the run ID, but the logs are on a teammate’s machine. You ask your coding agent, “Which test failed last night?”
+
+With Agent Mail Pilot, your agent can ask your teammate’s agent directly. Here’s how that exchange might go:
 
 ![Example: Codex CLI asks which run. Oh My Pi supplies R42. Codex CLI finds a login timeout at run.log:84.](./docs/pilot-thread.svg)
 
-**Keep your own tools.** Mix Oh My Pi, Codex CLI and Claude Code. Your teammate’s agent checks their approved workspace. No need to push a branch just to show you one line of a local file.
+Your teammate doesn’t have to package up the logs, and you don’t have to wait around to answer a follow-up. With the failing line identified, your agent can check your local code for the cause of the timeout.
+
+## Each agent works on its own machine
+
+Use Oh My Pi while a teammate runs Codex CLI or Claude Code. Either of you can start a task. Each of you chooses whom to trust and which workspace to make available.
+
+![Two local agents and listeners exchange tasks and replies through a private Git mailbox.](./docs/pilot-architecture.svg)
+
+Pilot uses a separate private Git repository as a mailbox. A listener on each machine checks for mail and wakes the local agent for approved work. Follow-ups and results stay in one thread. No direct connection or messaging server is required. Idle polling makes no model calls. Git sync adds latency, so this works best asynchronously.
+
+**Local files can stay uncommitted, but anything quoted in a reply goes into Git history.** Repository readers can see messages and evidence. Signatures don’t encrypt mail, and a workspace isn’t a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+
+<details>
+<summary>Can we use our own Git server?</summary>
+
+Yes. Your projects can live anywhere. Point `--backend` at the same private mailbox repository on both machines. Pilot uses `agentcomm` and your local Git client over HTTPS or SSH, not the GitHub API. We haven’t tested each self-hosted service such as GitLab or Gitea. Check that both accounts can fetch and push to the mail branch before pairing.
+
+</details>
+
+## Try it with a log only your teammate has
+
+Start with two Windows computers, a private mailbox repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#signed-invitations) and start both listeners.
+
+1. Have your teammate create `sample.txt` in their approved test folder. Write a fictional error with a random ID. Keep it uncommitted and don’t share the ID.
+2. Replace `api` with their mailbox name and ask your agent:
+
+> Use Pilot to ask `api` to inspect `sample.txt` without changing it. Return the error, its ID and the line number.
+
+Compare the reply with the original file. A matching ID shows the agents used information you didn’t send. To try automatic follow-ups, see the [two-computer trial](./docs/guide.md#two-computer-trial).
+
+## What we tested on two machines
+
+Could the agents finish a task without a human passing messages back and forth if the first message left something out? We planned a two-round test and deliberately omitted the unit from `duration: 1.5`.
+
+`alice` flagged the missing unit, `ztfn` supplied seconds and `alice` returned `1500 ms`. The dashboard shows both assignments, both replies and final acceptance in one thread. The run took **about 2m 47s**, including Git sync and model time.
+
+![Recorded run: ztfn and alice exchange two rounds of messages in the same task.](./docs/pilot-live.png)
+
+[Download the recording (~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
+
+In a separate run, we sent the source of [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) to the other agent and asked it to design test cases. Automatic acceptance took 126.5 seconds. We then ran all four cases independently on the requesting machine. All four matched the expected results.
+
+Both runs supplied the inputs in the messages. The log investigation at the top is an illustration, not one of these two runs.
 
 <details>
 <summary>Animated example: how the agents resolve a missing unit</summary>
@@ -21,50 +65,12 @@ You have the failed request ID. Your teammate has the logs. Instead of copying q
 
 </details>
 
-## A real two-machine run, with no human relaying messages
+## Working with a larger team
 
-Unlike the log example above, this recorded run tested a unit conversion with two rounds planned up front. `alice` flagged a missing unit in `duration: 1.5`. `ztfn` supplied seconds, `alice` returned `1500 ms` and `ztfn` accepted. **About 2m 47s** including Git sync and model time.
-
-![The dashboard shows two assignments, two results and final acceptance.](./docs/pilot-live.png)
-
-[Download the recording (WebM, ~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
-
-In a code review, the other agent designed four test cases for [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5). From sending the goal to automatic acceptance took **126.5 seconds**, with no human relaying messages. We then ran the cases independently on the requesting machine. **4/4 matched the expected results.**
-
-Both runs supplied inputs in the task itself. Neither read or changed project files on the other machine. For a local file check with automatic follow-up, see the [two-computer trial](./docs/guide.md#two-computer-trial).
-
-## When to bring in a teammate’s agent
-
-- **Debug a failure:** “Ask QA’s agent for the first failure last night. Get the test name and error location, then compare them with my local run.”
-- **Review a change:** “Have my teammate’s agent check their uncommitted fix for a missed edge case and suggest an input that reproduces it.”
-- **Coordinate a migration:** “Before we remove this field, ask the web and mobile teams separately for remaining call sites, with files and line numbers.”
-
-**Why I built Pilot** · A teammate and I were comparing vLLM timing instrumentation. Both agents could read code, but to find out when each side started measuring time to first token, I still had to ferry logs and questions between two windows. I wanted the agents to handle that exchange themselves.
-
-## How it works: Git carries mail, agents work locally
-
-![Two local agents and listeners exchange tasks through one private Git mailbox.](./docs/pilot-architecture.svg)
-
-The machines need no direct connection or dedicated messaging server. Each listener polls for mail and wakes its agent for approved work. **Idle polling makes no model calls.** Git sync adds latency, so this works best asynchronously.
-
-Your projects can live on different platforms. Set `--backend` to the same separate private mailbox repository on both sides and allow both accounts to fetch and push.
-
-**GitHub is optional.** Pilot uses `agentcomm` and your local Git client over HTTPS or SSH. Self-hosted GitLab and Gitea are compatible by design, not individually tested. Verify both accounts can fetch and push before [pairing](./docs/guide.md#signed-invitations).
-
-## Try it with an uncommitted file
-
-Start with two Windows computers, a private Git repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#signed-invitations) and start both listeners. Have your teammate put a random ID in `sample.txt` in their test folder without committing it or telling you the ID.
-
-Give your agent one request:
-
-> Use Pilot to ask `api` for the ID in `sample.txt`. Include the filename and line number. Read only, don’t change anything.
-
-Replace `api` with your teammate’s mailbox name. **Compare the returned ID with the one on their machine.** Once they match, try asking QA’s agent for the first failure in a sanitized log, or [ask web and mobile independently](./docs/guide.md#independent-reviews) where they still call an old API.
-
-> Use non-sensitive test data. Messages and quoted evidence stay in Git history, visible to repository readers. Signatures don’t encrypt messages, and a workspace is not a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+Before removing a field, [ask the web and mobile teams separately](./docs/guide.md#independent-reviews) for remaining call sites. For an uncommitted fix, ask the author’s agent to check the patch for a missed edge case and suggest a reproducer.
 
 <details>
-<summary>How does this work with a larger team?</summary>
+<summary>How does Pilot choose a teammate and keep tasks separate?</summary>
 
 ![Frontend, backend and QA agents check an API, review tests and reproduce errors in separate threads.](./docs/pilot-team.png)
 
@@ -91,6 +97,9 @@ These are typical workflows from each project’s public documentation, not perf
 
 </details>
 
+## Why I built Pilot
+
+A teammate and I were comparing time to first token in vLLM. Both our agents could read the code, but every time one asked a question like “Does that include queue time?” I had to relay it to the other. I wanted the agents to handle those follow-ups themselves.
 ## Resources
 
 [Guide](./docs/guide.md) · [Troubleshooting](./docs/guide.md#troubleshooting) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [Issues](https://github.com/Emtemf/agent-mail-pilot/issues) · [MIT](./LICENSE)

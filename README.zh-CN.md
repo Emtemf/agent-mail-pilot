@@ -6,7 +6,15 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 **中文** · [English](./README.md)　|　[开始试用](#和一位队友试一次) · [双机实录](#双机实测缺了单位怎么办) · [使用手册](./JOIN.md) · [下载](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT](./LICENSE)
 
-## 再开一个本地 Agent，能解决吗？
+## 从一个人的多个 Agent，到多个人的 Agent 一起工作
+
+很多工具已经能让一个开发者拥有一支 AI 小队。**当团队里的每个人都有自己的 AI 小队，这些小队怎么彼此协作？**
+
+![左边：一个人给三个本地助手分工。右边：三位队友分别使用 Oh My Pi、Codex CLI 和 Claude Code，助手之间按任务两两通信。](./docs/pilot-hive.svg)
+
+左边，一个人拆分任务。右边，每个人保留自己的工具和工作区。Pilot 连接的是各自选定的助手：**团队可以有很多人，每条任务线程只连接一对搭档。**
+
+### 比如，前端在等后端确认一个字段
 
 如果答案在共享仓库里，让自己的助手查就够了。可你正在联调前端，后端队友刚改完接口，**最新的响应样例只在他的电脑上**。你再开一个助手，看到的还是昨天的代码。
 
@@ -16,12 +24,17 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 
 队友的助手在那台电脑上查样例。你的助手核对回复，缺了单位就接着问。队友不用为回答一个问题先推临时分支，你也不用在两个聊天窗口之间传话。
 
+<details>
+<summary>看动画：前端的 Oh My Pi 如何向后端的 Codex 追问单位</summary>
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
   <img src="./docs/pilot-demo.zh-CN.gif" width="1000" alt="前端的 OMP 向另一台电脑上的 Codex CLI 追问耗时单位，拿到证据后把显示建议交还给你。">
 </picture>
 
 *协作示意动画 · [静态图](./docs/pilot.svg)*
+
+</details>
 
 ## 什么时候值得用 Pilot？
 
@@ -37,7 +50,7 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 | 接入成本 | 本地运行即可 | 双方运行监听器，共用 Git 信箱，无需另部署消息服务器 |
 
 <details>
-<summary><strong>已经在用 Codex、Claude Code、agentcomm 或 MCP Agent Mail？怎么选？</strong></summary>
+<summary><strong>对比其他工具：本地分工、Agent 信箱和跨团队协作</strong></summary>
 
 | 你要解决的问题 | 优先考虑 | 原因 |
 | --- | --- | --- |
@@ -45,7 +58,9 @@ Agent Mail Pilot 让你电脑上的编程助手直接找队友电脑上的助手
 | 让多个 Claude Code 会话认领任务、互相讨论 | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | 会话共享任务列表，也能直接互发消息。 |
 | 给自己的工具接入信箱，自选存储后端 | [agentcomm](https://github.com/yonidavidson/agentcomm) | 提供 CLI 和 SDK，支持 Git、SQLite 等后端。它也是 Pilot 的通信基础。 |
 | 多个助手同时改项目，想提前协调谁编辑哪些文件 | [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | 支持可搜索的会话和文件预约，帮助减少编辑冲突。 |
-| 请队友电脑上的助手查本地证据，交给自己的助手验收 | **Agent Mail Pilot** | 监听器收到获准请求后唤起本机助手。看板把派工、追问和验收串在同一条线程里。 |
+| 让不同人的助手在共享工作区或点对点协作 | [PairTask](https://github.com/pairtask/pairtask) | 每个人管理自己的助手，决定共享哪些内容。 |
+| 让队友的助手在同一块任务板上交接 | [Coopagents](https://github.com/Weichenleeeee123/coopagents) | 支持点对点通信、任务交接和相互唤醒。 |
+| 用团队已有的 Git 服务，请对方查证、让己方验收 | **Agent Mail Pilot** | 通过独立的 Git 信箱派工，两端监听器按需唤醒助手。看板在同一线程展示追问、结果和验收。 |
 
 以上按各项目文档中的典型用法比较，不是功能上限或性能排名。Pilot 目前面向 Windows；只问一个事实时，发普通提问即可，不必启动多轮委派。
 

@@ -6,7 +6,15 @@ Agent Mail Pilot lets your agent ask a teammate’s agent to check something on 
 
 [中文](./README.zh-CN.md) · **English**　|　[Try it](#try-it-with-a-teammate) · [Real run](#two-computers-one-missing-unit) · [Guide](./docs/guide.md) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT](./LICENSE)
 
-## Why not just start another local agent?
+## From one developer’s agents to a team of developers and their agents
+
+Plenty of tools give one developer a squad of AI agents. **When everyone on the team has a squad, how do those squads work together?**
+
+![Left: one developer delegates to three local agents. Right: three teammates use Oh My Pi, Codex CLI and Claude Code, with agents exchanging messages in pairs.](./docs/pilot-hive.svg)
+
+On the left, one person splits up the work. On the right, each teammate keeps their own tools and workspace. Pilot connects the agents they choose: **many people on the team, one pair per task thread.**
+
+### When the frontend needs an answer from the backend
 
 If the answer is in the shared repo, your agent can look it up. But you’re building the frontend and **the latest API response exists only on your teammate’s laptop**. Another agent on your machine still sees yesterday’s code.
 
@@ -16,12 +24,17 @@ Tell your agent:
 
 Your teammate’s agent checks the sample where it lives. Yours reviews the reply and asks again if the unit is missing. Nobody has to push a temporary branch or carry messages between chats.
 
+<details>
+<summary>Watch Oh My Pi ask a teammate’s Codex agent for the missing unit</summary>
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
   <img src="./docs/pilot-demo.gif" width="1000" alt="OMP on the frontend computer asks Codex CLI on the backend computer for the missing unit and brings the answer back to you.">
 </picture>
 
 *Illustrated example · [Still image](./docs/pilot.svg)*
+
+</details>
 
 ## When is Pilot worth setting up?
 
@@ -37,7 +50,7 @@ Your teammate’s agent checks the sample where it lives. Yours reviews the repl
 | Setup | Run locally | Both sides run listeners and share a Git mailbox. No separate messaging server. |
 
 <details>
-<summary><strong>Already using Codex, Claude Code, agentcomm or MCP Agent Mail? Compare workflows.</strong></summary>
+<summary><strong>Compare local agents, mailboxes and tools that connect teammates’ agents</strong></summary>
 
 | What you need | Start with | Why |
 | --- | --- | --- |
@@ -45,7 +58,9 @@ Your teammate’s agent checks the sample where it lives. Yours reviews the repl
 | Let Claude Code sessions claim tasks and debate findings | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Sessions share a task list and message each other directly. |
 | Build a mailbox into your own tools and choose the storage backend | [agentcomm](https://github.com/yonidavidson/agentcomm) | Its CLI and SDK support Git, SQLite and other backends. Pilot uses it for messaging. |
 | Coordinate edits when several agents touch the same files | [MCP Agent Mail](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | Searchable threads and advisory file reservations help agents avoid conflicting edits. |
-| Have a teammate’s agent check local evidence and yours review it | **Agent Mail Pilot** | A listener wakes the local agent for approved requests. The dashboard tracks assignments, follow-ups and acceptance in one thread. |
+| Work with colleagues’ agents in a shared workspace or peer to peer | [PairTask](https://github.com/pairtask/pairtask) | Each person directs their own agents and chooses what to share. |
+| Hand off work between teammates’ agents on a shared task board | [Coopagents](https://github.com/Weichenleeeee123/coopagents) | Agents can message peers, hand off tasks and wake each other. |
+| Use your Git host to request evidence from a teammate’s agent and have yours review it | **Agent Mail Pilot** | A separate Git mailbox carries assignments. Local listeners wake agents on demand. The dashboard shows follow-ups, results and acceptance in one thread. |
 
 These are documented workflows, not feature limits or benchmark rankings. Pilot currently targets Windows. For a single fact, ask a question instead of delegating a multi-round goal.
 

@@ -13,13 +13,46 @@
 你决定允许谁联系、开放哪些目录。双方都能发起任务。空闲收信和在线探测不调用模型；回答问题和执行任务可能消耗双方的模型额度。
 
 > [!IMPORTANT]
-> 克隆 Pilot 仓库只是安装工具。**请用 `--backend` 另行指定 Git 通信仓**，不同信任范围的团队各用一个私有仓库。能读仓库的人就能看邮件，有写权限的人可以冒用其他邮箱名。成员名单和频道不能限制仓库访问权限。
+> 克隆 Pilot 仓库只是安装工具。**请用 `--backend` 另行指定 Git 通信仓**，不同信任范围的团队各用一个私有仓库。签名不加密邮件。仓库读者能看到所有信件和发布的意图、决策，写入者能删改历史。成员名单和频道不能限制仓库访问权限。
 
 ## Windows 快速开始
 
 两台电脑各自需要 Node.js 24、npm、Git 和一个已能使用的编程客户端。Codex CLI、Claude Code、Oh My Pi 三选一。只有 Oh My Pi 需要 Bun。两边可以用不同的客户端和模型账号。
 
 先约定一个私有通信仓，给双方开通**写权限**，确认使用完全相同的 `git+` 地址。能克隆只说明有读权限。两人约定不同的邮箱名，各自准备一个专用测试目录。邮件和回复中引用的证据都不要包含密钥或私人路径。
+
+### 签名邀请
+
+新团队推荐此方式。把下面这段话交给自己的助手，替换方括号里的内容：
+
+> 请按 https://github.com/Emtemf/agent-mail-pilot/blob/main/JOIN.md#签名邀请 只读接入。我是 [web]，队友是 [api]，信箱是 [完整 git+ 地址]，工作区是 [已有测试目录]。用当前客户端。先检查已有空间，别覆盖配置。收到邀请先让我核对来源和指纹；没收到就为队友生成邀请。双方确认后互测连接，不派工。
+
+双方使用同一版工具，在工具目录运行命令。以下用新空间 `demo`；`$bus` 在两台电脑上设成同一地址，替换目录、客户端和令牌。已有配置用原空间和 `trust`，不要再 `init`。**先结束未完成的旧任务**，首次 `trust` 会让整个空间只接受已绑定成员的签名邮件。旧邮件仍在 Git 中，但不会当作签名证据。
+
+```powershell
+$bus = 'git+https://github.com/your-org/team-mail.git'
+# web：只保存配置，不启动未签名的监听器。通过可信私聊发出 invite 字段。
+node pilot.mjs init --space demo --backend $bus --agent web --peers api --workspace D:\demo\web --runner omp
+node pilot.mjs invite --space demo --peer api
+
+# api：核对双方名字、地址、指纹和过期时间。加入后把返回的 invite 私发给 web。
+node pilot.mjs inspect --invite TOKEN
+node pilot.mjs join --space demo --invite TOKEN --backend $bus --workspace D:\demo\api --runner codex
+
+# web：核对回邀，绑定对方公钥，打开聊天，检查并启动。
+node pilot.mjs inspect --invite RETURN_TOKEN
+node pilot.mjs trust --space demo --invite RETURN_TOKEN
+node pilot.mjs chat --space demo
+node pilot.mjs join --space demo
+node pilot.mjs identity --space demo
+node pilot.mjs probe --space demo --peer api
+```
+
+`api` 也要反向 `probe --space demo --peer web`。双方确认 `strict: true`、对方指纹、`online` 和 `chatEnabled: true`。邀请默认 24 小时有效（`--hours 1` 至 `168`），不含 Git 凭据，不授予仓库权限。自签名不能证明真人身份，不能仅凭信箱里的邀请就信任对方。邀请过期不撤销已有授权。保护本机配置目录和 `signing-key.pem`，放在工具仓和所有工作区之外，不要共享。中断后若已保存配置，用 `join --space demo` 恢复，必要时用 `invite` 重新生成回邀。
+
+先停监听再首次发邀请、绑定或改权限，改完再 `start`。单独生成邀请不切换模式。用 `access --peer api --access probe` 只允许探测；`chat` 允许无项目的消息问答，不授权文件访问；`read`（新绑定默认）允许只读项目任务；`write` 还需本机配置已启用 `--allow-write`，不等于单独审批命令或部署。聊天另受空间开关限制。用 `identity` 查看本机策略。换密钥时先独立核实，再 `peers --remove` 并重新 `trust`；移除最后一人也不会退回名单模式。手动路由器不替代签名空间。
+
+以下是兼容旧版的**仅名单接入**，仓库写入者可以冒用邮箱名。已签名配对的团队跳过这两节。
 
 ### 把这段话交给你的 Agent
 
@@ -68,6 +101,32 @@ node pilot.mjs status --space default
 
 </details>
 
+## 找人和复用结论
+
+例如先问助手：「查一下谁正在改计时接口，之前定的单位是什么？先别发消息。」`related` 按相同项目别名和相关关键词查找，不唤醒队友，也不自动派工。经允许才发布可共享摘要，别复制原始提示、路径或私有代码。以下示例只有一个空间；多空间请始终带同一个 `--space`。
+
+```powershell
+node pilot.mjs related --project api --topic '耗时单位'
+node pilot.mjs intent --project api --topic '耗时单位' --text '核对前端展示换算'
+node pilot.mjs intent --project api --topic '耗时单位' --off
+node pilot.mjs decide --project api --topic '耗时单位' --text '接口返回秒，展示时乘 1000' --thread THREAD --request ID
+```
+
+意图默认 6 小时过期，可用 `--hours 1` 至 `168`。撤回或过期只影响检索，不清除 Git 历史。决策需要本人在同一项目发起、成功结束的 `DONE` 或 `RESPONSE`，用发送回执的 `thread` 和 `id`，不能用回复编号。先核对证据，成功回复不等于全员同意。查到 `conflict: true` 时先比较来源，再以同一主题和 `--version` 指定下一版解决分歧。
+
+## 多人独立核对
+
+```powershell
+node pilot.mjs review --peers backend,qa --project api --objective '各自引用样例文件名、行号和耗时单位' --wait
+node pilot.mjs review --batch BATCH_ID --wait
+```
+
+第一条发起，第二条仅用于续查。选 2–5 名不同的已授权成员，所有人须支持只读核对并确认项目可用。探测失败不派工。每人独立线程，最多一次只读派工，不递归、不追问。`accepted` 表示分别通过验收，不代表结论一致。逐项比较 `result`；部分提交或超时用原批次查询，不要整批重发。需要追问请用普通目标。
+
+## 控制模型用量
+
+默认不限。空闲时 `stop`，再运行 `node pilot.mjs budget --hourly 24 --per-peer 6` 和 `start`。`budget` 查用量，停机后 `budget --off` 关闭。按本机空间滚动 60 分钟计算模型启动次数，含协调者，不是 token 或费用上限；重启不清零。额度不足时保留原信，监听器运行中会在额度恢复后继续。开启预算后，同批次、同成员、同线程、同项目的可合并聊天最多 8 条、合计 12000 字符，共用一次回答，各自保留回执。任务不合并，不额外等待凑批。
+
 ## 提问或委派任务
 
 接入后直接对 Agent 说「请问 ztfn，`sample.txt` 里的单位是什么」，或者「请让 ztfn 核对每个测量值，逐条列出单位不符的行」。
@@ -97,7 +156,7 @@ node pilot.mjs remember --project api --peer alice
 node pilot.mjs send --auto --project api --objective '核对耗时字段的单位并提供证据' --wait
 ```
 
-`forget --project api` 删除本机首选。`--peer` 优先。获准自动选人时，Agent 用 `send --auto`。聊天追问用 `--thread ID` 沿用原对端和项目。新请求先看本机首选，再看该项目近 30 天内最近一次阻塞后至少两次独立的已验收委派，最后匹配登记简介中的关键词。只在本空间的授权成员中选择。多人匹配时请人指定。新请求会先探测选中的一人，聊天或项目能力未确认时停止，不转派。能力自述及历史都不能授予访问权限。共享写权限意味着互相信任，邮箱名并非经过认证的身份。
+`forget --project api` 删除本机首选。`--peer` 优先。获准自动选人时，Agent 用 `send --auto`。聊天追问用 `--thread ID` 沿用原对端和项目。新请求先看本机首选，再看该项目近 30 天内最近一次阻塞后至少两次独立的已验收委派。仅名单模式还可匹配登记简介中的关键词，签名模式不采用未签名的简介。只在本空间的授权成员中选择。多人匹配时请人指定。新请求先探测选中的一人，聊天或项目能力未确认时停止，不转派。能力自述及历史都不能授予访问权限。
 
 手动指定 `--peer` 也不能更换已有聊天的对端或项目。省略项目时自动沿用原别名。更换搭档请开新线程。同名线程存在多个对端时，用原回执的 `--request ID` 精确查询。探测期间本机配置改变会停止发信。项目只有经过派工、有效结果和协调方验收才会报告 `DONE`。验收记录只能证明流程完成，仍需核对结果证据。
 
@@ -156,15 +215,17 @@ node pilot.mjs watch --space SPACE --thread THREAD_ID --request REQUEST_ID
 
 `queued` 表示已排队。协调者收到证据后可以继续追问。核对通过时返回 `DONE`，无法继续时返回 `BLOCKED`。
 
+执行失败时，`watch` 和看板会指出报告失败的邮箱（`failure.mailbox`）及该端监听日志中的来信编号（`failure.requestId`）。例如 `web` 发出 `BLOCKED` 可能只是转述 `api` 的失败，请查 `api` 的日志。这个编号用于排障，续查仍用最初的 `id`。
+
 `NEED_INFO` 表示对方列出了缺少的信息。`watch` 显示缺项数，协调者会在原线程补充或追问。保留原请求编号，等待最终结果，不要重复提交。
 
-`--wait` 和 `watch` 显示 `running` 进度，兼容旧版的 `received`。Git 聊天和项目任务执行满 10 秒才发进度，短任务直接回结果。回执五分钟后过期，任务可以继续执行。等待超时就用原线程续查。看到 `BLOCKED` 时，先检查是否已有部分改动，再决定是否重新提交。
+`--wait`、`watch` 和看板区分 `received`（监听器接收）、`deferred`（预算排队）、`running`（开始调用模型）。开启预算时，受跟踪的聊天和执行端任务会报告排队或启动进度。未开预算的 Git 任务满 10 秒才发进度，短任务可能直接返回。进度回执五分钟后过期，不代表任务停止。归档不是验收，结果返回也不等于 `DONE`。等待超时用原线程续查，`BLOCKED` 后先检查有无部分改动。
 
 `status` 的 `autostartMode` 只检查 Pilot 管理的快捷方式，不包含独立计划任务。`silent` 表示静默启动，`needs-update` 表示需重建快捷方式。`recovery` 显示本次启动后近期日志中的收信恢复记录，`recoveryAction` 给出建议，不会自动重启。
 
 ### 用一个邮箱访问多个项目
 
-添加目录：空闲时停止监听，运行 `node pilot.mjs projects --add api --workspace D:\Projects\api` 后重新启动。撤销用 `projects --remove api`，也需先停机。所有获准成员共用该空间的权限；不同信任范围请用[独立空间和通信仓](#多个空间)。`--space` 选择本机邮箱，`send` 的 `--project api` 选择收件方授权的目录。聊天追问时重复指定别名；不传则使用默认目录。未知别名不会回落到默认目录。双方先升级再使用，旧版监听器可能忽略别名。
+添加目录：空闲时停止监听，运行 `node pilot.mjs projects --add api --workspace D:\Projects\api` 后重新启动。撤销用 `projects --remove api`，也需先停机。有项目权限的成员共用该空间的目录集合；不同信任范围请用[独立空间和通信仓](#多个空间)。`--space` 选择本机邮箱，`send` 的 `--project api` 选择收件方授权的目录。新请求省略别名使用默认目录，追问省略别名沿用原项目。未知别名不会回落到默认目录。双方先升级再使用，旧版监听器可能忽略别名。
 
 ## 管理成员与聊天
 
@@ -183,7 +244,7 @@ node pilot.mjs start
 node pilot.mjs status
 ```
 
-可以移除最后一名成员。名单为空时配置进入**暂停状态**，需先用 `peers --add NAME` 加入获准成员，再用 `start` 恢复监听。移除本机授权不会撤销对方的 Git 权限或删除历史消息。
+可以移除最后一名成员。名单为空时配置进入**暂停状态**，需先用 `trust --invite TOKEN`（仅名单模式用 `peers --add NAME`）加入获准成员，再用 `start` 恢复监听。移除本机授权不会撤销对方的 Git 权限或删除历史消息。
 
 停机后，用 `node pilot.mjs chat` 为只读配置开启聊天接收，或用 `node pilot.mjs chat --off` 关闭。改好后运行 `node pilot.mjs start`。开启时记录时间，只处理从那时起发来的问题。重启保留这个时间，停机期间收到的新消息仍可处理。聊天开关不影响委派任务。
 
@@ -211,7 +272,7 @@ node pilot.mjs status
 
 ## 授权范围与执行器
 
-**先用只读模式。** 邮箱名仅用于路由，无法验证发件人身份。通信仓写权限只给可信成员，来信内容按不可信输入处理。未授权邮箱的消息不会触发模型或被标记已读。对端不能直接浏览你的磁盘，但本机执行器可能在回信中披露它能读取的内容。工作区不能隔离所有工具。
+**先用只读模式。** 邮箱名仅用于路由，签名模式另核对绑定公钥。通信仓写权限只给可信成员，来信内容按不可信输入处理。未授权邮箱的消息不会触发模型或被标记已读。对端不能直接浏览你的磁盘，但本机执行器可能在回信中披露它能读取的内容。工作区不能隔离所有工具。
 
 只有信任所有获准成员使用对应权限时才考虑 `--allow-write`。先在临时项目中验证工具权限和路径限制。来信不能更改本机执行器、工作区或权限设置。
 

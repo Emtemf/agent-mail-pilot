@@ -13,13 +13,46 @@
 You choose the peers and directories you approve. Either side can start a task. Idle polling and reachability checks don’t call a model; answering questions and completing tasks can spend tokens on both sides.
 
 > [!IMPORTANT]
-> The Pilot checkout supplies the tools. **You choose a separate Git repository for mail** with `--backend`. Use a private repository per trust group. Anyone who can read it can read the mail, and a writer can claim another mailbox name. Peers and channels are not access controls for the repository.
+> The Pilot checkout supplies the tools. **Choose a separate Git repository for mail** with `--backend`. Use a private repository per trust group. Signatures do not encrypt messages. Repository readers can see mail, published intents and decisions; writers can change or delete history. Peers and channels are not repository access controls.
 
 ## Quick start on Windows
 
 Each computer needs Node.js 24 with npm, Git and one working coding client. Choose Codex CLI, Claude Code or Oh My Pi. Only Oh My Pi needs Bun. Each person can use their own client and model account.
 
 Agree on a private mailbox repository, grant both participants **write access** and exchange its exact `git+` URI. Cloning alone only proves read access. Choose two distinct mailbox names and a dedicated test directory on each computer. Keep secrets and private paths out of mail, including quoted evidence.
+
+### Signed invitations
+
+Recommended for new teams. Fill in the brackets and give this to your agent:
+
+> Pair read-only using https://github.com/Emtemf/agent-mail-pilot/blob/main/docs/guide.md#signed-invitations. I am [web], my teammate is [api], our mailbox is [full git+ URI], my workspace is [existing test directory]. Use my current client. Check existing spaces first; don’t overwrite them. If given an invitation, let me verify the source and fingerprint first. Otherwise issue one. Probe both ways after pairing; don’t submit work.
+
+Use the same Pilot revision on both computers. Run from the tool directory with a new `demo` space. Set `$bus` on **both** computers and substitute your directories, runners and tokens. For an existing space use `trust`, not another `init`. **Finish pending work before migration:** the first `trust` makes the entire profile reject unsigned mail and unpinned peers. Old mail remains in Git but no longer counts as signed evidence.
+
+```powershell
+$bus = 'git+https://github.com/your-org/team-mail.git'
+# web: save a stopped profile. Send the invite field privately over a trusted channel.
+node pilot.mjs init --space demo --backend $bus --agent web --peers api --workspace D:\demo\web --runner omp
+node pilot.mjs invite --space demo --peer api
+
+# api: verify both names, URI, fingerprint and expiry. Send the returned invite back privately.
+node pilot.mjs inspect --invite TOKEN
+node pilot.mjs join --space demo --invite TOKEN --backend $bus --workspace D:\demo\api --runner codex
+
+# web: check the return invitation, pin the key, enable chat, check and start.
+node pilot.mjs inspect --invite RETURN_TOKEN
+node pilot.mjs trust --space demo --invite RETURN_TOKEN
+node pilot.mjs chat --space demo
+node pilot.mjs join --space demo
+node pilot.mjs identity --space demo
+node pilot.mjs probe --space demo --peer api
+```
+
+On `api` also run `probe --space demo --peer web`. Check `strict: true`, the peer fingerprint, `online` and `chatEnabled: true` on both sides. Invitations last 24 hours by default (`--hours` 1–168). They contain no Git credentials and grant no repository access. A self-signature alone does not identify a person. Verify independently; don’t trust a token solely because it arrived in the mailbox. Expiration doesn’t revoke a pin. Protect the local profile and `signing-key.pem` outside Pilot and all workspaces. Never share it. If interrupted after saving, resume with `join --space demo` and regenerate the return token with `invite` if needed.
+
+Stop before the first invitation, pinning or changing access; start again afterwards. Issuing a token alone does not switch modes. `access --peer api --access probe` allows probes only; `chat` allows questions without project or file authorization; `read` (default for new pins) adds read-only project work; `write` also requires a local `--allow-write` profile. This is not separate approval for commands or deployments. Chat still requires intake enabled. Check `identity` for the local policy. For a changed key, verify independently, then `peers --remove` and `trust` again. Removing the last peer never restores unsigned mode. Manual routers do not replace signed profiles.
+
+The next two sections describe **legacy name-only setup**. Repository writers can impersonate mailboxes in this mode. Skip both sections if paired above.
 
 ### Give this request to your agent
 
@@ -69,6 +102,32 @@ Compare `git rev-parse --short HEAD` on both machines and probe each other as de
 
 </details>
 
+## Find work and reuse decisions
+
+Ask your agent: “Who’s working on duration units? What did we decide? Don’t message anyone yet.” `related` matches topics by keywords within the same exact project alias. It neither wakes peers nor delegates. Publish only approved summaries, never raw prompts, paths or private code. Examples assume one space; otherwise repeat the same `--space` throughout.
+
+```powershell
+node pilot.mjs related --project api --topic 'Duration units'
+node pilot.mjs intent --project api --topic 'Duration units' --text 'Checking display conversion'
+node pilot.mjs intent --project api --topic 'Duration units' --off
+node pilot.mjs decide --project api --topic 'Duration units' --text 'API returns seconds; multiply by 1000 for display' --thread THREAD --request ID
+```
+
+Intents expire after six hours by default (`--hours` 1–168). Expiry or withdrawal removes them from discovery, not Git history. Cite your own successful `DONE` or `RESPONSE` in the same project using the original `thread` and request `id`, not the reply ID. Verify evidence first: a reply is not consensus. For `conflict: true`, compare sources and explicitly publish the next `--version` under the same topic.
+
+## Independent reviews
+
+```powershell
+node pilot.mjs review --peers backend,qa --project api --objective 'Each cite the sample file, line and duration unit' --wait
+node pilot.mjs review --batch BATCH_ID --wait
+```
+
+Start with the first command; the second only resumes observation. Choose 2–5 distinct approved reviewers. All must confirm read-only support and project availability before dispatch. Each reviewer gets a separate thread and at most one read-only assignment. No follow-up or forwarding. `accepted` means each review passed independently, not that the answers agree. Compare each `result`. After partial submission or timeout check the original batch instead of resending it. Use an ordinary goal for follow-ups.
+
+## Control model usage
+
+Limits are off by default. When idle, `stop`, run `node pilot.mjs budget --hourly 24 --per-peer 6`, then `start`. Inspect with `budget`; disable with `budget --off` while stopped. The rolling hour counts local model starts including coordination, not tokens or money. Restarting does not clear usage. Deferred mail stays queued until capacity returns with the listener running. With limits on, eligible chats in one poll from the same peer, thread and project share an answer (up to eight messages and 12,000 characters total). Each keeps its own receipt. Goals never merge. There is no extra batching delay.
+
 ## Send a question or delegate a task
 
 Once connected, ask your agent “Which unit does ztfn use in `sample.txt`?” or “Have ztfn review every measurement and identify each line with a unit mismatch.”
@@ -98,7 +157,7 @@ node pilot.mjs remember --project api --peer alice
 node pilot.mjs send --auto --project api --objective 'Check the latency unit and cite evidence' --wait
 ```
 
-Use `forget --project api` to remove the local preference. Explicit `--peer` wins. When authorized to choose, use `send --auto`. Chat follow-ups with `--thread ID` retain the peer and alias. For new work, Pilot tries the local preference, then at least two separate accepted goals for that alias in the last 30 days after the last block, then keywords in published capabilities. Only approved peers in this space qualify. Ask for a name on ties. New automatic requests probe the selected peer first and stop without rerouting if required chat or project support is unconfirmed. Neither claims nor history grant access. Trust all writers as mailbox names do not authenticate senders.
+Use `forget --project api` to remove the local preference. Explicit `--peer` wins. When authorized to choose, use `send --auto`. Chat follow-ups with `--thread ID` retain the peer and alias. For new work, Pilot tries the local preference, then at least two separate accepted goals for that alias in the last 30 days after the last block, then capability keywords in name-only mode. Signed profiles ignore unsigned descriptions. Only approved peers in this space qualify. Ask for a name on ties. New automatic requests probe the selected peer first and stop without rerouting if required chat or project support is unconfirmed. Neither claims nor history grant access. Mailbox names alone do not authenticate senders.
 
 Even an explicit `--peer` cannot redirect an existing chat or change its project. Omitting the alias inherits it. Start a new thread to switch partners. If a thread spans peers, watch with the original `--request ID`. Profile changes during a probe stop dispatch. `DONE` requires delegation, a successful result and coordinator acceptance. Check the evidence separately.
 
@@ -157,15 +216,17 @@ Try the [two-computer trial](#two-computer-trial) to verify automatic follow-ups
 
 `queued` confirms submission. The coordinator can request more evidence before accepting the result as `DONE` or explaining why work is `BLOCKED`.
 
+For execution failures, `watch` and the board identify the reporting mailbox (`failure.mailbox`) and the incoming ID to look up in its listener log (`failure.requestId`). A `BLOCKED` from `web` can relay a failure from `api`; check the latter’s log. Resume watching with the original `id`, not the log ID.
+
 `NEED_INFO` means the peer identified missing inputs. `watch` shows the count while the coordinator supplies details or follows up on the same thread. Keep the request ID and wait for a final result without resubmitting.
 
-`--wait` and `watch` show `running` and still recognize `received` from older peers. Git chats and project tasks report progress after ten seconds of execution. Short tasks go straight to the result. Receipts expire after five minutes even if work continues. If your wait times out, resume the same thread. After `BLOCKED`, check for partial changes before submitting new work.
+`--wait`, `watch` and the board distinguish `received` (listener receipt), `deferred` (waiting for budget) and `running` (model invocation started). With budgets enabled, tracked chats and delegated tasks report deferral or startup. Otherwise Git work reports progress after ten seconds and short tasks can return directly. Progress expires after five minutes even if work continues. Archival is not acceptance, nor is a returned result `DONE`. Resume the same thread after a timeout. After `BLOCKED`, check for partial changes before submitting new work.
 
 In `status`, `autostartMode` checks only Pilot shortcuts, excluding separate scheduled tasks. `silent` indicates hidden launch and `needs-update` means the shortcut needs refreshing. `recovery` reports recent inbox recovery during this run. `recoveryAction` suggests a next step without restarting the listener.
 
 ### Use one mailbox for several projects
 
-To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. All approved peers share the space’s permissions. Use [separate spaces and repositories](#multiple-spaces) for different trust groups. `--space` selects your local mailbox; `--project api` on `send` selects the recipient’s approved directory. Repeat the alias on chat follow-ups. Omit it for their default workspace. Unknown aliases never fall back. Update both sides first: old listeners can ignore aliases.
+To approve another directory, stop the listener when idle, run `node pilot.mjs projects --add api --workspace D:\Projects\api`, then start it. Remove with `projects --remove api` while stopped. Peers with project access share the space’s directory list. Use [separate spaces and repositories](#multiple-spaces) for different trust groups. `--space` selects your local mailbox; `--project api` on `send` selects the recipient’s approved directory. Omitting the alias selects the default workspace on new requests and retains the original project on follow-ups. Unknown aliases never fall back. Update both sides first: old listeners can ignore aliases.
 
 ## Manage peers and chat
 
@@ -184,7 +245,7 @@ node pilot.mjs start
 node pilot.mjs status
 ```
 
-You can remove the last approved peer. With no peers the profile stays **paused**. Use `peers --add NAME` before `start`. Removing someone locally does not revoke their Git access or delete old mail.
+You can remove the last approved peer. With no peers the profile stays **paused**. Use `trust --invite TOKEN` (`peers --add NAME` in name-only mode) before `start`. Removing someone locally does not revoke their Git access or delete old mail.
 
 While stopped, run `node pilot.mjs chat` to enable incoming questions on a read-only profile or `node pilot.mjs chat --off` to disable them. Run `node pilot.mjs start` to resume. Enabling chat records a cutoff so earlier questions are skipped. Restarting preserves it, including eligibility for messages sent during downtime. Chat intake does not control delegated tasks.
 
@@ -212,7 +273,7 @@ Use `node pilot.mjs help` for options. Keep profiles outside shared workspaces. 
 
 ## Permissions and runners
 
-**Start read-only.** Mailbox names are routing labels. They cannot authenticate a sender. Restrict repository write access to trusted collaborators and treat incoming content as untrusted. Unapproved senders do not trigger the model or have their mail marked read. A peer cannot browse your disk directly, but a local runner can disclose what it reads. A workspace is not a universal sandbox.
+**Start read-only.** Mailbox names are routing labels. Signed profiles also verify the sender against a pinned key. Restrict repository write access to trusted collaborators and treat incoming content as untrusted. Unapproved senders do not trigger the model or have their mail marked read. A peer cannot browse your disk directly, but a local runner can disclose what it reads. A workspace is not a universal sandbox.
 
 Only use `--allow-write` if you trust every approved participant with the runner's actual privileges. Try a disposable workspace first. Mail cannot change the runner, workspace or local permission settings.
 

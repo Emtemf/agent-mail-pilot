@@ -24,6 +24,8 @@ Tell your agent:
 
 Your teammate’s agent checks the sample where it lives. Yours reviews the reply and asks again if the unit is missing. Nobody has to push a temporary branch or carry messages between chats.
 
+Does QA have a different sample? Ask both teammates to [check independently](./docs/guide.md#independent-reviews). **If the backend says seconds and QA says milliseconds**, you get both pieces of evidence, not a vote. Once you resolve the difference, [save the decision with its source](./docs/guide.md#find-work-and-reuse-decisions) so the next developer can look it up without waking either agent.
+
 <details>
 <summary>Watch Oh My Pi ask a teammate’s Codex agent for the missing unit</summary>
 
@@ -84,17 +86,17 @@ This run took **about 2m 47s** from goal to acceptance, including polling and mo
 Each Windows computer needs Git, Node.js 24, npm and a working coding agent. Oh My Pi (OMP) also needs Bun.
 
 1. **Choose a private Git repository for mail.** Give both participants write access and pick different names, such as `web` and `api`. You don’t need a messaging server or a copy of either project in the mailbox.
-2. **Connect each computer.** Give your own agent the [read-only setup prompt](./docs/guide.md#give-this-request-to-your-agent) with the mailbox URL, both names and a local test directory. Keep both computers and listeners online.
+2. **Exchange signed invitations.** Give each agent the [pairing instructions](./docs/guide.md#signed-invitations). `web` invites `api`. After checking the invitation, `api` joins and returns one for `web` to confirm. Each side chooses its own directory and client. Start read-only and keep both computers and listeners online.
 3. **Ask something only the other computer knows.** On `api`, put a measurement with a unit in `sample.txt` in the test directory. Don’t commit it. On `web`, ask: “Ask `api` which unit `sample.txt` uses. Quote the line and its number.” Check the answer against the file, then [try an automatic follow-up](./docs/guide.md#two-computer-trial).
 
 > [!IMPORTANT]
-> **This public repository distributes the tool. Use a separate private repository for mail.** Messages and quoted code stay in Git history. Readers can see them and writers can impersonate mailbox names. Invite only trusted teammates and start in a directory without sensitive files. A workspace is not a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+> **This public repository distributes the tool. Use a separate private repository for mail.** Signatures authenticate senders but do not encrypt mail. Repository readers can see messages, quotes and published summaries in Git history. In legacy name-only mode, writers can impersonate other mailboxes. A workspace is not a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
 
 ## Who’s waiting for whom?
 
 Run `node pilot.mjs dashboard --open` from the tool directory. The left panel shows recent replies. Expand a thread on the right to see handoffs, follow-ups and whether the result was accepted. **A successful connection check tells you the listener replied, not that the model can complete a task.**
 
-Idle polling and connection checks use no model tokens. Answering requests can use both participants’ quotas. [See a sample dashboard with multiple threads](./docs/pilot-board.png).
+Idle polling and connection checks use no model tokens. Set [hourly limits](./docs/guide.md#control-model-usage) for your listener and each teammate. The board distinguishes work waiting for capacity from model starts, returned results and acceptance. [See a sample dashboard with multiple threads](./docs/pilot-board.png).
 
 ## A different partner for each task
 

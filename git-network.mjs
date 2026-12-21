@@ -1,8 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { refCheck } from './git-refs.mjs';
 
-// The repository that distributes Pilot used to double as a public trial
-// mailbox. Neither a branch name nor a previously saved consent makes it private.
+// Branches and channels cannot make mail private in the distribution repository.
 export function rejectToolMailbox(backend) {
   if (!backend?.startsWith('git+')) return;
   const url = new URL(backend.slice(4));

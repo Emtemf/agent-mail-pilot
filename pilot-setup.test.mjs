@@ -85,6 +85,24 @@ test('failed reconfiguration preserves the complete profile, including write pol
   assert.deepEqual((await readdir(ctx.home)).sort(), ['config.json', 'tools']);
 });
 
+test('Windows setup follows the npm OMP launcher before a second Bun installation and respects --omp-cli', { skip: process.platform !== 'win32' }, async t => {
+  const ctx = await profile(t);
+  const bin = join(ctx.root, 'npm');
+  const entry = 'node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js';
+  const active = join(bin, entry);
+  const other = join(ctx.root, '.bun/install/global', entry);
+  for (const cli of [active, other]) {
+    await mkdir(dirname(cli), { recursive: true });
+    await writeFile(cli, 'console.log("omp/1.0.0");');
+  }
+  await writeFile(join(bin, 'omp.cmd'), '@bun "%~dp0\\node_modules\\@oh-my-pi\\pi-coding-agent\\dist\\cli.js" %*');
+  ctx.env.PATH = bin;
+  ctx.opts.runner = 'omp';
+  assert.equal((await init(ctx)).ompCli, active);
+  ctx.opts.ompCli = other;
+  assert.equal((await init(ctx)).ompCli, other);
+});
+
 test('doctor checks the installed package and configured runner rather than finding replacements', async t => {
   const ctx = await profile(t);
   const config = await init(ctx);

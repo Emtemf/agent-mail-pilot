@@ -231,16 +231,23 @@ async function findBinary(name, paths, env) {
 }
 
 function findOmp(paths) {
-  for (const dir of paths.modules) {
-    const cli = join(dir, '@oh-my-pi/pi-coding-agent/dist/cli.js');
-    if (file(cli)) return cli;
-  }
+  const entry = '@oh-my-pi/pi-coding-agent/dist/cli.js';
+  // Prefer the installation exposed by the user's launcher over an unrelated global copy.
   for (const dir of paths.dirs) {
+    if (windows && file(join(dir, 'omp.cmd'))) {
+      const modules = basename(dir) === '.bin' ? dirname(dir) : join(dir, 'node_modules');
+      const cli = join(modules, entry);
+      if (file(cli)) return cli;
+    }
     const link = join(dir, 'omp');
     if (file(link)) {
       const target = realpathSync(link);
       if (/[/\\]dist[/\\]cli\.js$/.test(target)) return target;
     }
+  }
+  for (const dir of paths.modules) {
+    const cli = join(dir, entry);
+    if (file(cli)) return cli;
   }
 }
 

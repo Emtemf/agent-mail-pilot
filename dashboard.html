@@ -91,7 +91,7 @@ function guidance(t,s){
     case 'GOAL': return '目标已写入协调方信箱，还没有派工记录。请检查协调方监听器状态、预算和模型配置。';
     case 'CHAT': case 'TASK': {
       const intake=t.state==='CHAT'?(local&&!s.chat?'本机聊天已关闭，请核对聊天接收设置。':'请确认接收方已开启聊天。'):'';
-      return `${last.archived?'请求已归档，但归档不能证明模型已启动。':'尚无收取回执，旧版或未开启回执时也可能已处理。'}${intake}请核对${receiver}监听器、空间与双方授权。检查连接只验证监听器，不要重复发信。`;
+      return `${last.archived?'请求已归档，但归档不能证明模型已启动。':'尚无收取回执，暂时无法确认是否已处理。'}${intake}请核对${receiver}监听器、空间与双方授权。检查连接只验证监听器，不要重复发信。`;
     }
     case 'RECEIVED': return `${receiver}监听器已接收，此后尚无模型启动回执。请检查${receiver}的唤醒预算、项目授权和执行器状态。`;
     case 'STARTED': return `${receiver}已报告模型启动，并不代表仍在运行。若迟迟没有结果，请检查${receiver}的模型超时、服务日志和回信网络。`;
@@ -142,7 +142,7 @@ function space(s){
     <p class="note">近期响应取近 2 分钟的应答或 5 分钟内未完成请求的模型启动回执。登记不代表在线，探测不证明已收取业务消息。</p></aside>
     <section><div class="panel"><div class="line pad tabs"><h2 style="margin-right:auto">协作线程</h2>${groups.map(g=>`<button data-box="${esc(s.mailbox)}" data-filter="${g}" class="${filter===g?'active':''}">${g}</button>`).join('')}</div>
     ${tasks.map(t=>thread(t,s)).join('')||`<div class="empty"><svg width="56" height="44" viewBox="0 0 56 44" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="7" width="44" height="31" rx="7"/><path d="M7 11L28 26L49 11"/></svg><b>${s.sync==='loading'?'读取协作记录中…':'这里还没有匹配的线程'}</b><p>向已授权成员发起提问或委派任务后，在这里查看进度。</p></div>`}</div>
-    <p class="note">最近 100 条线程 · 展开查看投递证据、排查建议与耗时 · 不显示正文和工作路径</p><p class="note">只显示信箱中可核对的记录。归档不等于执行；缺少回执不等于未收到，旧版可能不发送回执。</p></section></div>`;
+    <p class="note">最近 100 条线程 · 展开查看投递证据、排查建议与耗时 · 不显示正文和工作路径</p><p class="note">归档只表示信件已收取，不能证明任务已执行。短任务可能直接返回结果。</p></section></div>`;
 }
 function render(){
   const scroll=[...board.querySelectorAll('.team')].map(x=>x.scrollTop);

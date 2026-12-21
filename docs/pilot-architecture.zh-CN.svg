@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 570" role="img" aria-labelledby="t d">
+  <title id="t">Agent Mail Pilot 架构图</title>
+  <desc id="d">两台开发者电脑各自在本地运行 Agent、Pilot 监听器和工作区。监听器通过 Git fetch 和 push 访问私有通信仓，任务和回信沿同一线程往返。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="currentColor"/></marker>
+    <style>
+      :root{--fg:#192742;--muted:#42536b;--surface:#fff;--border:#99aabe;--accent:#395da1;--c2:#107761;--c3:#8559b1;--c4:#577495;--c5:#cb8236;color:#395da1}
+      @media(prefers-color-scheme:dark){:root{--surface:#172338;--fg:#f0f4ff;--muted:#bccce0;--accent:#98bafa;--c2:#53dab3;--c3:#bf9cff;--c4:#95afcf;color:#98bafa}}
+      text[y="184"],text[y="381"]{font-size:13px}text[x="360"]{transform:translate(17px,-21px)}text[x="760"]{transform:translate(-17px,-21px)}
+      text{font:16px system-ui,sans-serif;fill:var(--fg)}.title{font-size:23px;font-weight:700}.sub{font-size:14px;fill:var(--muted)}.box{fill:var(--surface);stroke:var(--border);stroke-width:2}.person{stroke:var(--accent)}.agent{stroke:var(--c2)}.listener{stroke:var(--c3)}.workspace{stroke:var(--c4)}.flow{fill:none;stroke:var(--accent);stroke-width:3;marker-end:url(#arrow)}.return{fill:none;stroke:var(--c2);stroke-width:3;stroke-dasharray:8 6;marker-end:url(#arrow)}.cloud{stroke:var(--c5)}.label{font-size:13px;fill:var(--muted)}
+    </style>
+  </defs>
+  <text class="title" x="560" y="38" text-anchor="middle">不同客户端 · 一条任务线程 · 各自的本地工作区</text>
+  <rect class="box person" x="30" y="82" width="320" height="370" rx="20"/>
+  <text class="title" x="190" y="119" text-anchor="middle">你的电脑</text>
+  <rect class="box agent" x="65" y="145" width="250" height="63" rx="12"/><text x="190" y="184" text-anchor="middle">编程 Agent · OMP / Codex / Claude</text>
+  <rect class="box listener" x="65" y="244" width="250" height="63" rx="12"/><text x="190" y="282" text-anchor="middle">本地 Pilot 监听器 + 执行器</text>
+  <rect class="box workspace" x="65" y="343" width="250" height="63" rx="12"/><text x="190" y="381" text-anchor="middle">本机已授权工作区</text>
+  <path class="flow" d="M190 208v28"/><path class="return" d="M215 244v-28"/><path class="flow" d="M190 307v28"/>
+  <rect class="box person" x="770" y="82" width="320" height="370" rx="20"/>
+  <text class="title" x="930" y="119" text-anchor="middle">队友的电脑</text>
+  <rect class="box agent" x="805" y="145" width="250" height="63" rx="12"/><text x="930" y="184" text-anchor="middle">编程 Agent · 另一客户端与模型</text>
+  <rect class="box listener" x="805" y="244" width="250" height="63" rx="12"/><text x="930" y="282" text-anchor="middle">本地 Pilot 监听器 + 执行器</text>
+  <rect class="box workspace" x="805" y="343" width="250" height="63" rx="12"/><text x="930" y="381" text-anchor="middle">队友本机已授权工作区</text>
+  <path class="flow" d="M930 208v28"/><path class="return" d="M955 244v-28"/><path class="flow" d="M930 307v28"/>
+  <rect class="box cloud" x="405" y="166" width="310" height="174" rx="22"/>
+  <text class="title" x="560" y="205" text-anchor="middle">私有 Git 通信仓</text>
+  <text x="560" y="239" text-anchor="middle">GitHub · GitLab · Gitea</text>
+  <text x="560" y="268" text-anchor="middle">或公司自托管 Git remote</text>
+  <text class="label" x="560" y="305" text-anchor="middle">目标 · 回信 · 回执 · 被引用的证据</text>
+  <path class="flow" d="M315 265C350 265 365 212 405 212"/><text class="label" x="360" y="219" text-anchor="middle">fetch / push</text>
+  <path class="return" d="M405 292C365 292 350 286 315 286"/>
+  <path class="flow" d="M805 286C765 286 750 292 715 292"/><path class="return" d="M715 212C750 212 765 265 805 265"/><text class="label" x="760" y="219" text-anchor="middle">fetch / push</text>
+  <path d="M190 480H930" stroke="var(--border)" stroke-width="2"/><text x="560" y="516" text-anchor="middle">工作区留在各自电脑。跨机传递的是邮件与明确引用的证据，不是整份项目。</text>
+  <text class="sub" x="560" y="548" text-anchor="middle">空闲轮询不调用模型 · Git 同步有延迟 · 新任务按需唤醒本地执行器</text>
+</svg>

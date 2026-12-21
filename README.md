@@ -2,9 +2,9 @@
 
 [中文](./README.zh-CN.md) · **English**
 
-**Let your coding agent debug across machines with a teammate’s agent.**
+**Let coding agents work across machines without making you relay logs and settings.**
 
-The fix is on your teammate’s laptop, not in Git yet. Their agent can check the code there. Yours can ask follow-up questions and bring back the answer with file and line references. No relaying messages or pushing a temporary branch.
+Describe what you need to find out. Your teammate’s agent checks code and logs on their machine. Yours reviews the evidence and follows up in the same thread. Even uncommitted changes are fair game without pushing a temporary branch.
 
 [**Try it with a teammate →**](./docs/guide.md#signed-invitations)
 
@@ -21,6 +21,21 @@ The fix is on your teammate’s laptop, not in Git yet. Their agent can check th
 - **Keep working while the agents follow up.** Say what to check and what evidence you need. Your agent reviews the reply, asks for missing details in the same thread or reports a blocker. Check progress on the [dashboard](./docs/pilot-board.png).
 - **Skip the messaging server.** A separate private Git repository carries the mail. The computers don’t need a direct connection. Git sync adds latency, so this works best asynchronously. Idle polling makes no model calls.
 
+## When to bring in a teammate’s agent
+
+- **Debug a failure:** “Ask QA’s agent for the first failure last night. Get the test name and error location, then compare them with my local run.”
+- **Review a change:** “Have my teammate’s agent check their uncommitted fix for a missed edge case and suggest an input that reproduces it.”
+- **Coordinate a migration:** “Before we remove this field, ask the web and mobile teams separately for remaining call sites, with files and line numbers.”
+
+**Why I built Pilot** · A teammate and I were comparing vLLM timing instrumentation. Both agents could read code, but to find out when each side started measuring time to first token, I still had to ferry logs and questions between two windows. I wanted the agents to handle that exchange themselves.
+
+## How it works: Git carries mail, agents work locally
+
+![Two listeners exchange tasks and replies through one private Git repository and invoke their own local agents](./docs/pilot-architecture.svg)
+
+Each listener polls for mail and starts a local runner for approved work. Your projects can live on different platforms. Configure the same separate private mailbox repository (`--backend`) on both machines and grant both accounts read and write access to its mail branch.
+
+**GitHub is optional.** Pilot uses `agentcomm` and your local Git client over HTTPS or SSH. Self-hosted GitLab and Gitea are compatible by design, not individually tested. Verify both accounts can fetch and push before [pairing](./docs/guide.md#signed-invitations).
 ## Try it with an uncommitted file
 
 Start with two Windows computers, a private Git repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#signed-invitations) and start both listeners. Have your teammate put a random ID in `sample.txt` in their test folder without committing it or telling you the ID.

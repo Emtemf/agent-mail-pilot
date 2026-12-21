@@ -7,12 +7,14 @@ const maxSessions = 2;
 export function createOmpThreads(binary, args, timeoutMs) {
   const sessions = new Map();
   process.once('exit', () => { for (const session of sessions.values()) session.close(); });
-  return async function run({ id, thread }, peer, prompt, progress, report, cwd) {
-    const key = JSON.stringify([peer, thread, cwd]);
+  return async function run({ id, thread }, peer, prompt, progress, report, cwd, access) {
+    const key = JSON.stringify([peer, thread, cwd, access]);
     let session = sessions.get(key);
     if (!session) {
       if (sessions.size === maxSessions) sessions.values().next().value.close();
-      const child = spawn(binary, args(cwd), { windowsHide: true, cwd, env: { ...process.env, AGENTCOMM_WORKSPACE: cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
+      const env = { ...process.env, AGENTCOMM_WORKSPACE: cwd, AGENTCOMM_ALLOW_WRITE: access === 'write' ? '1' : '0' };
+      delete env.AGENTCOMM_PROFILE_HOME;
+      const child = spawn(binary, args(cwd, access), { windowsHide: true, cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
       let pending, idle, sessionId;
       function close(error = new Error("OMP session closed")) {
         if (sessions.get(key) === session) sessions.delete(key);

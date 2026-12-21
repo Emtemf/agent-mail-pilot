@@ -9,10 +9,14 @@ import { backendInfo, profileEnv } from './pilot-setup.mjs';
 import { cli } from './git-inbox.mjs';
 import { teamSnapshot } from './team.mjs';
 import { probePeer } from './pilot-mail.mjs';
+import { budgetSummary } from './wake-budget.mjs';
+import { peerAccess, strictProfile } from './identity.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const valid = value => typeof value === 'string' && /^[a-z0-9][\w-]*$/i.test(value);
 const fresh = (e, now) => e && (e.at > now - 120000 || e.busyUntil > now);
+const phases = new Set(['runner', 'peek', 'log', 'send', 'ack', 'between-stages', 'retrying', 'idle']);
+const runnerStates = new Set(['terminating', 'quiet', 'output-seen', 'waiting']);
 
 function profiles(profile) {
   if (profile?.routes && profile.backend && profile.routes.some(r => r.backend && r.backend !== profile.backend)) {
@@ -43,7 +47,8 @@ async function tail(path) {
 // should reach the browser, even if a runner printed arbitrary text.
 async function localStatus({ name, home, config, legacy }, events, shared) {
   const row = { name: name ?? 'custom', mailbox: config.agent, peers: config.peers, runner: config.runner,
-    chat: Boolean(config.chatSince), health: legacy ? 'legacy' : 'unknown' };
+    chat: Boolean(config.chatSince), health: legacy ? 'legacy' : 'unknown', git: config.backend?.startsWith('git+') === true };
+  if (strictProfile(config)) row.strict = true;
   if (shared) return row;
   const lines = await tail(join(home, legacy ? 'listener-listen.log' : 'service.log')).catch(() => []);
   for (const line of lines) {
@@ -53,18 +58,19 @@ async function localStatus({ name, home, config, legacy }, events, shared) {
     if (text.startsWith('status ')) {
       let s;
       try { s = JSON.parse(text.slice(7)); } catch { continue; }
-      if (!valid(s?.phase)) continue;
+      if (!phases.has(s?.phase)) continue;
       row.latestActivityAt = stamp;
       row.phase = s.phase;
       row.pollFailures = Number.isSafeInteger(s.pollFailures) ? s.pollFailures : 0;
       row.nextPollInMs = Number.isFinite(s.nextPollInMs) ? Math.max(0, s.nextPollInMs - (Date.now() - Date.parse(stamp))) : null;
-      if (s.phase === 'runner') events.push(`${stamp} · model · ${valid(s.state) ? s.state : 'working'} · ${Math.round(Number(s.elapsedMs ?? 0) / 1000)}s`);
+      if (s.phase === 'runner') events.push(`${stamp} · model · ${runnerStates.has(s.state) ? s.state : 'working'} · ${Math.round(Number(s.elapsedMs ?? 0) / 1000)}s`);
       if (s.phase === 'retrying') events.push(`${stamp} · network · retry ${row.pollFailures}`);
     }
     const event = /^(received|sent) (CHAT|RESPONSE|GOAL|TASK|RESULT|DONE|BLOCKED|PROGRESS|PING|PONG) (?:to )?([\w-]+) in ([\w-]+)/.exec(text);
     if (event) events.push(`${stamp} · ${event[1]} ${event[2]} · ${event[3]} · ${event[4]}`);
   }
   if (!legacy) {
+    if (config.budget) row.budget = budgetSummary(home);
     const status = await service({ root, home, config, env: process.env, action: 'status' }).catch(() => null);
     if (status) Object.assign(row, { health: status.health, uptimeMs: status.uptimeMs, recovery: status.recovery });
   } else if (row.latestActivityAt) {
@@ -79,7 +85,8 @@ function context({ config, home, legacy }, shared = false) {
     AGENTCOMM_CLI: config.cli, AGENTCOMM_BACKEND: config.backend, AGENTCOMM_NO_AUTO_HOOKS: '1',
     AGENTCOMM_GIT_CACHE_DIR: join(home, 'dashboard-cache', config.agent), AGENTCOMM_GIT_TIMEOUT_MS: '35000' });
   const listenerCache = legacy && !shared ? join(home, 'git-cache', config.agent) : join(home, 'git-cache');
-  return { config, env, home, listenerCache, opts: { timeoutMs: 60000 } };
+  if (!legacy) env.AGENTCOMM_PROFILE_HOME = home;
+  return { config, env, home: legacy ? undefined : home, listenerCache, opts: { timeoutMs: 60000 } };
 }
 
 export async function dashboardSnapshot(profile) {
@@ -148,6 +155,8 @@ function monitor(profile, check) {
     const preferred = routing?.agent === config.agent && routing.backend === config.backend
       ? Object.entries(routing.preferences) : [];
     row.members = members.map(member => {
+      const access = member.approved && peerAccess(config, member.name);
+      if (member.approved && !access) return { name: member.name, approved: false, unpinned: true };
       const probe = slot.probes.get(member.name);
       const evidence = probe?.evidence && !(member.evidence?.at > probe.evidence.at)
         ? { ...member.evidence, ...probe.evidence } : member.evidence;
@@ -157,7 +166,7 @@ function monitor(profile, check) {
       const canProbe = Boolean(config.backend && config.cli && config.workspace && member.approved && !probing &&
         !slot.loading && !recent && (!probe || now - probe.started >= 120000));
       const projects = preferred.filter(([alias, peer]) => valid(alias) && peer === member.name && member.approved).map(([alias]) => alias);
-      return { ...member, evidence, state, canProbe, projects, probe: probe?.state, probeTiming: probe?.timing };
+      return { ...member, access, evidence, state, canProbe, projects, probe: probe?.state, probeTiming: probe?.timing };
     });
   }
   return {

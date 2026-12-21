@@ -63,10 +63,24 @@ export function createInbox() {
 async function deliver({ send, incoming, revision }) {
   const { Bus } = await sdk();
   const store = await storage();
+  // Sign only after the pinned SDK materializes the wire ID and timestamp.
+  // The SDK's storage operation still owns sequencing and commit retries.
+  const home = process.env.AGENTCOMM_PROFILE_HOME;
+  const signer = home && send ? (await import('./identity.mjs')).signMail : undefined;
+  const sendVia = async target => {
+    if (!signer) return new Bus(target).send(send);
+    let signed;
+    await new Bus({ put(key, bytes) {
+      signed = signer(home, JSON.parse(bytes));
+      return target.put(key, Buffer.from(JSON.stringify(signed)));
+    } }).send(send);
+    return signed;
+  };
   if (!incoming) {
+    if (backend.startsWith('file://')) return sendVia(store);
     const view = Object.create(store);
     view.tip = () => retryGitFetch(() => store.tip());
-    return new Bus(view).send(send);
+    return sendVia(view);
   }
 
   // AgentComm 0.21.1 Git plumbing. Stage the reply, archive and optional
@@ -87,12 +101,12 @@ async function deliver({ send, incoming, revision }) {
     const data = records.get(key);
     if (JSON.stringify(JSON.parse(data)) !== JSON.stringify(incoming)) throw new Error('Pending mail changed');
     const add = [];
-    const bus = new Bus({
+    const staged = {
       get: async key => records.get(key),
       put: async (key, bytes) => { add.push({ key, blob: await store.writeBlob(bytes) }); },
-    });
-    const receipt = send ? await bus.send(send) : { acked: [incoming.id] };
-    if (records.has(registration)) await bus.markRead(agent);
+    };
+    const receipt = send ? await sendVia(staged) : { acked: [incoming.id] };
+    if (records.has(registration)) await new Bus(staged).markRead(agent);
     add.push({ key: `read/${key.slice('inbox/'.length)}`, blob: await store.writeBlob(data) });
     const summary = send ? `${agent} → ${send.to} [${receipt.id}]` : `archive ${incoming.id}`;
     if (await store.commitAndPush(tip, `agentcomm: ${summary}`, { add, remove: [key] })) return receipt;

@@ -1,7 +1,15 @@
-export const maxTasks = 8;
+export const taskLimit = goal => goal.readOnly === true ? 1 : 8;
 
 export function canAccept(result) {
   return result.type === 'RESULT' && (result.failed === undefined || result.failed === false) && result.needInfo === undefined;
+}
+
+// A coordinator echoes a failed RESULT as BLOCKED. Point at the original
+// worker and the incoming message ID it logged, not the final sender.
+export function failureSource(chain) {
+  const failed = chain.find(item => item.envelope.failed === true &&
+    (item.envelope.type === 'RESULT' || item.envelope.type === 'BLOCKED'));
+  if (failed) return { mailbox: failed.from, requestId: failed.envelope.replyTo };
 }
 
 // Follow causal links, not mailbox order or clocks on other machines.
@@ -23,8 +31,9 @@ export function goalChain(messages, goal, thread) {
     if (!next) throw new Error(`Conflicting replies in ${thread}; refusing to infer completion`);
     const previous = chain.at(-1).envelope;
     const { type, project, failed, needInfo } = next.envelope;
-    if (((type === 'TASK' || project !== undefined) && project !== goal.envelope.project) ||
-        (type === 'TASK' && ++tasks > maxTasks) || (type === 'DONE' && !canAccept(previous)) ||
+    if ((goal.envelope.readOnly === true) !== (next.envelope.readOnly === true) ||
+        ((type === 'TASK' || project !== undefined) && project !== goal.envelope.project) ||
+        (type === 'TASK' && ++tasks > taskLimit(goal.envelope)) || (type === 'DONE' && !canAccept(previous)) ||
         (previous.failed && type !== 'BLOCKED') ||
         (failed !== undefined && (typeof failed !== 'boolean' || !['RESULT','BLOCKED'].includes(type))) ||
         (needInfo !== undefined && (type !== 'RESULT' || !Array.isArray(needInfo?.missing) ||

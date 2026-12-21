@@ -5,6 +5,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}header{background:var(--paper);border-bottom:1px solid var(--line)}header>div,main,footer{max-width:1280px;margin:auto;padding:0 4vw}header>div,.line,.top{display:flex;align-items:center;gap:10px}header>div{height:66px;font-size:16px}.logo{background:#123f3b;color:#86f5ce;border-radius:10px;padding:6px}.end{margin-left:auto}.muted,small,footer,time{color:var(--sub);font-size:12px}h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:16px}.top{margin:32px 0 20px;flex-wrap:wrap}.top p{margin-top:5px}.grid{display:grid;grid-template-columns:300px minmax(0,1fr);align-items:start;gap:20px}.panel{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 8px #20314204;min-width:0}.pad{padding:18px 20px}.person{padding:18px 20px;border-top:1px solid var(--line)}.person p{margin-top:9px;overflow-wrap:anywhere}.avatar{width:34px;height:34px;display:grid;place-items:center;background:var(--cool);color:var(--blue);border-radius:11px;font-weight:700;flex-shrink:0}.person:nth-child(odd) .avatar{background:var(--soft);color:var(--teal)}.line>*{min-width:0}.line b{overflow-wrap:anywhere}.tag,button{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px;color:var(--sub);border-radius:7px;background:var(--bg);padding:4px 9px;white-space:nowrap}.tag:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.ok{background:var(--soft);color:var(--teal)}.warn{background:var(--warm);color:var(--amber)}.live{background:var(--cool);color:var(--blue)}button{cursor:pointer;border:1px solid transparent;font-weight:550;padding:6px 10px}button:hover,button:focus-visible{border-color:var(--teal);color:var(--teal)}button.active{background:var(--ink);color:var(--paper)}.tabs{flex-wrap:wrap;gap:6px}.probe{color:var(--teal);background:transparent;border-color:var(--line);padding:4px 9px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);overflow:hidden;margin-bottom:22px}.stats>div{background:var(--paper);padding:16px 22px}.stats strong{font-size:24px;display:block}.stats small{font-size:13px}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:hover{background:var(--bg)}details{border-top:1px solid var(--line)}details[open] summary{background:var(--bg)}summary .toggle:after{content:'＋'}[open]>summary .toggle:after{content:'−'}.id{font:12px ui-monospace,Consolas,monospace;color:var(--sub);text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:100%}.meta{display:flex;gap:8px 18px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:10px}.path{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.path span{border:1px solid var(--line);border-radius:8px;padding:6px 10px;overflow-wrap:anywhere}.path small{display:block}.warning{padding:10px 14px;border-radius:10px;margin:10px 0}.empty{text-align:center;color:var(--sub);padding:46px 18px}.empty svg{display:block;margin:0 auto 12px;color:var(--teal)}.empty p{margin:5px 0}.log{margin-top:16px;overflow-wrap:anywhere}.log p{font:12px/1.9 ui-monospace,monospace;color:var(--sub)}.log summary{font-size:13px;color:var(--sub)}footer{padding-top:24px;padding-bottom:32px}.panel>details:last-child{border-radius:0 0 16px 16px;overflow:hidden}.probe:disabled{color:var(--sub);cursor:wait}.label{margin-top:8px;overflow-wrap:anywhere}.bar{height:4px;display:flex;border-radius:4px;overflow:hidden;background:var(--line);margin:16px 0 8px}.bar i{background:var(--teal)}.bar i+i{background:var(--blue)}.ink{color:var(--teal)}.indigo{color:var(--blue)}.log .pad{max-height:250px;overflow:auto}.team{max-height:75vh;overflow:auto}.note{font-size:12px;color:var(--sub);margin:12px 3px}.person small{overflow-wrap:anywhere}
 @media(max-width:840px){.grid{grid-template-columns:1fr}.top{margin-top:20px}.stats>div{padding:12px}.stats small{font-size:11px}.stats strong{font-size:19px}.stats{margin-bottom:15px}.team{max-height:none}.pad,.person{padding:14px}.top .end{margin-left:0}header>div{font-size:14px}.meta{gap:5px 12px}.top h1{font-size:22px}}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e8eeee;--sub:#a1afba;--line:#303b42;--paper:#1b2329;--bg:#13191e;--teal:#7adbbd;--soft:#163e35;--amber:#ffd29a;--warm:#48321f;--blue:#b0beff;--cool:#2c3355}}
+.delivery{margin:0 0 14px;overflow-wrap:anywhere}.delivery b{color:var(--teal)}.delivery p{margin-top:6px}.budget{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.budget .bar{margin:6px 0}.person .usage{font-size:12px;color:var(--sub)}.path .receipt{border-color:var(--teal)}.path .receipt.warn{border-color:var(--amber)}
 </style></head>
 <body><header><div><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 6l9 5 11-8-6 18-5-10-5 8z"/></svg><strong>Agent Mail Pilot</strong><small class="end" id="clock">连接中…</small></div></header>
 <main><div id="alert" role="status"></div><div id="board">正在读取本机状态…</div></main>
@@ -19,15 +20,24 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';
 const time=at=>at?new Date(at).toLocaleString('zh-CN',{hour12:false}):'尚无记录';
 const duration=ms=>ms<1000?Math.round(ms)+' 毫秒':ms<60000?(ms/1000).toFixed(1)+' 秒':ms<3600000?Math.floor(ms/60000)+' 分 '+Math.floor(ms%60000/1000)+' 秒':ms<86400000?(ms/3600000).toFixed(1)+' 小时':Math.floor(ms/86400000)+' 天 '+Math.floor(ms%86400000/3600000)+' 小时';
 const tag=(word,tone='')=>`<span class="tag ${tone}">${esc(word)}</span>`;
-const health={healthy:'监听正常',degraded:'网络重试',unknown:'监听未知',stale:'心跳过期',starting:'启动中',stopped:'已停止',legacy:'外部调度'};
-const states={GOAL:'等待协调',TASK:'等待结果',RESULT:'等待验收',CHAT:'等待答复',DONE:'已验收',BLOCKED:'已阻塞',RESPONSE:'已答复',AMBIGUOUS:'记录冲突'};
+const health={healthy:'监听正常',degraded:'监听异常',unknown:'监听未知',stale:'心跳过期',starting:'启动中',stopped:'已停止',legacy:'外部调度'};
+const states={GOAL:'等待协调',TASK:'等待结果',RESULT:'结果已回 · 待验收',CHAT:'等待答复',RECEIVED:'监听器已接收',DEFERRED:'预算排队',STARTED:'模型已启动',DONE:'已验收',BLOCKED:'已阻塞',RESPONSE:'已答复',AMBIGUOUS:'记录冲突'};
+const receipts={received:'监听器已接收',deferred:'预算排队',running:'模型已启动'};
 const verbs={GOAL:'提出目标',TASK:'派发任务',RESULT:'返回结果',CHAT:'发问',RESPONSE:'答复',BLOCKED:'阻塞',DONE:'验收'};
 const reasons={NEED_INFO:'缺少信息',PROJECT_UNAVAILABLE:'项目未授权或不可用',INTERRUPTED:'执行中断',EXECUTION_FAILED:'执行失败',TASK_LIMIT:'达到追问上限',BLOCKED:'协调方报告阻塞'};
-const stale=t=>['GOAL','TASK','RESULT','CHAT'].includes(t.state)&&Date.now()-t.updatedAt>=86400000;
-const category=t=>['DONE','RESPONSE'].includes(t.state)?'完成':['BLOCKED','AMBIGUOUS'].includes(t.state)||stale(t)?'需关注':'进行中';
-function person(m,agent){
+const stale=t=>['GOAL','TASK','RESULT','CHAT','RECEIVED','DEFERRED','STARTED'].includes(t.state)&&Date.now()-t.updatedAt>=86400000;
+const category=t=>['DONE','RESPONSE'].includes(t.state)?'完成':['BLOCKED','AMBIGUOUS','DEFERRED'].includes(t.state)||t.reason||stale(t)?'需关注':'进行中';
+const used=b=>`${b.used} / ${b.limit??'不限'}`;
+function budget(b){
+  if(!b)return '';
+  return `<div class="budget"><div class="line"><b>本机模型唤醒</b><small class="end">滚动 60 分钟</small></div>
+    <div class="line"><strong>${esc(used(b))} 次</strong><span class="end">${tag('排队 '+b.deferred+' 条',b.deferred?'warn':'')}</span></div>
+    ${b.limit?`<div class="bar"><i style="width:${Math.min(100,100*b.used/b.limit)}%"></i></div>`:''}
+    ${b.deferred?'<small>等待额度释放，保持监听器运行，无需重发。</small>':''}</div>`;
+}
+function person(m,agent,usage,strict){
   const recent=m.evidence, checking=m.probe==='checking';
-  const badge=m.state==='busy'?tag('工作中','live'):m.state==='recent'?tag('近期响应','ok'):checking?tag('检查中','live'):tag('待确认');
+  const badge=m.state==='busy'?tag('近期启动模型','live'):m.state==='recent'?tag('近期响应','ok'):checking?tag('检查中','live'):tag('待确认');
   const info=recent?`${esc(recent.source)} · ${time(recent.at)}`:m.registered?'已登记 · 无应答记录':'尚无应答记录';
   const timing=m.probeTiming;
   const waiting=timing?.localOnly?'通信仓读取失败，等待本机监听器收信':timing?'已发出，等待回信':'正在发信';
@@ -37,23 +47,58 @@ function person(m,agent){
     unknown:'已发出，应答超时，对端可能正忙'
   }[m.probe]:null;
   return `<div class="person"><div class="line"><span class="avatar">${esc(m.name.slice(0,2).toUpperCase())}</span><b>${esc(m.name)}</b><span class="end">${badge}</span></div>
-    <p>${esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
+    <p>${strict?'本机授权 · '+esc(m.access):esc(m.status||'未发布能力介绍')}</p><p class="muted">${info}</p>
     ${timing?`<p class="muted">上次探测 · 发信 ${duration(timing.submitMs)}${timing.waitMs==null?'':' · 等待回信 '+duration(timing.waitMs)}${timing.local?' · 本机监听器已收信':''}</p>`:''}
     ${m.projects.length?`<p class="ink">本机首选 · ${esc(m.projects.join('、'))}</p>`:''}
+    ${usage?`<p class="usage">本机为该成员唤醒 · ${esc(used(usage))} 次 / 近 60 分钟</p>`:''}
     <div class="line label"><small>${recent?.chatEnabled==null?'聊天能力未知':recent.chatEnabled?'上次探测可聊天':'上次探测聊天关闭'}</small>
     ${m.canProbe?`<button class="probe end" data-agent="${esc(agent)}" data-peer="${esc(m.name)}">检查连接</button>`:''}</div>
     ${detail?`<p class="muted">${detail}</p>`:''}</div>`;
 }
+function handoff(a,s){
+  const location=s.git?'已推送 Git':'已写入信箱';
+  const path=[`<span>${esc(a.from)} · ${verbs[a.type]}<small>${time(a.at)}</small><small>${location}${a.archived?' · 已归档':''}</small></span>`];
+  for(const r of a.receipts||[])path.push(`<span class="receipt ${r.stage==='deferred'?'warn':''}">${receipts[r.stage]}<small>${time(r.at)}</small></span>`);
+  return path.join(' → ');
+}
+const solutions={NEED_INFO:'请协调方检查缺少的输入，补充可分享的信息后再继续；缺少信息的结果不能验收。',PROJECT_UNAVAILABLE:'请执行方核对项目别名、授权和工作区；可用 probe --peer 成员 --project 别名 检查。',INTERRUPTED:'请先检查已有改动和监听器日志，确认没有重复执行风险后再提交。',EXECUTION_FAILED:'请检查模型登录、执行器和超时日志，核对已有改动后再重试。',TASK_LIMIT:'请检查已有证据，缩小目标或补足输入后另开任务。',BLOCKED:'请用 watch 查看阻塞原因，与协调方确认下一步。'};
+function guidance(t,s){
+  if(t.state==='AMBIGUOUS')return '同一线程有冲突记录，无法确认进度。请核对空间、线程和请求编号，不要据此验收。';
+  const last=t.steps.at(-1), local=last.from!==s.mailbox;
+  const receiver=local?'本机':'对端';
+  if(t.state==='DEFERRED')return `${last.type==='RESULT'?'结果已返回，等待协调方处理。':''}${receiver}报告唤醒预算不足。请保持${receiver}监听器运行，等待额度释放后继续；无需重发。`;
+  if(t.failure)return `${t.failure.mailbox} 报告失败。请在该端监听日志里查 ${t.failure.requestId}。${solutions[t.reason]}`;
+  if(t.reason)return solutions[t.reason];
+  switch(t.state){
+    case 'GOAL': return '目标已写入协调方信箱，还没有派工记录。请检查协调方监听器状态、预算和模型配置。';
+    case 'CHAT': case 'TASK': {
+      const intake=t.state==='CHAT'?(local&&!s.chat?'本机聊天已关闭，请核对聊天接收设置。':'请确认接收方已开启聊天。'):'';
+      return `${last.archived?'请求已归档，但归档不能证明模型已启动。':'尚无收取回执，旧版或未开启回执时也可能已处理。'}${intake}请核对${receiver}监听器、空间与双方授权。检查连接只验证监听器，不要重复发信。`;
+    }
+    case 'RECEIVED': return `${receiver}监听器已接收，此后尚无模型启动回执。请检查${receiver}的唤醒预算、项目授权和执行器状态。`;
+    case 'STARTED': return `${receiver}已报告模型启动，并不代表仍在运行。若迟迟没有结果，请检查${receiver}的模型超时、服务日志和回信网络。`;
+    case 'RESULT': return `结果已写入信箱，尚未验收。请检查${receiver}协调方的监听器、唤醒预算和验收进度；只有 DONE 表示验收。`;
+    case 'DONE': return '协调方已对关联结果发出 DONE。请按项目要求复核实际成果。';
+    case 'RESPONSE': return '答复已写入信箱。聊天不需要任务验收，答复不代表发起人已读。';
+  }
+}
 function thread(t,s){
   const id=[s.mailbox,t.peer,t.thread].join(':'),group=category(t),total=t.localMs+t.remoteMs;
-  const name=t.kind==='goal'?'项目任务':'对话';
+  const name=t.readOnly?'只读审查':t.kind==='goal'?'项目任务':'对话';
   const local=total?100*t.localMs/total:0;
+  const last=t.steps.at(-1);
+  const outgoing=t.kind==='chat'&&t.state!=='AMBIGUOUS'?(last.type==='CHAT')===(last.from===s.mailbox):t.outgoing;
+  const pending=['CHAT','TASK'].includes(t.state);
+  let label=states[t.state];
+  if(pending)label=last.archived?'已归档 · 执行未知':s.git?'已推送 Git · 收取未知':'已入库 · 收取未知';
+  if(t.reason==='NEED_INFO'&&t.state==='RESULT')label='等待补充信息';
   return `<details data-id="${esc(id)}" ${expanded.has(id)?'open':''}><summary class="pad">
-    <div class="line"><b>${esc(t.outgoing?s.mailbox:t.peer)} → ${esc(t.outgoing?t.peer:s.mailbox)}</b><small>${name}</small><span class="end">${tag(states[t.state],group==='完成'?'ok':group==='需关注'?'warn':'live')}</span><span class="toggle"></span></div>
+    <div class="line" style="flex-wrap:wrap"><b>${esc(outgoing?s.mailbox:t.peer)} → ${esc(outgoing?t.peer:s.mailbox)}</b><small>${name}</small><span class="end">${tag(label,group==='完成'?'ok':group==='需关注'?'warn':'live')}</span><span class="toggle"></span></div>
     <div class="meta"><span>${esc(t.project||'默认工作区')}</span><span>追问 ${t.followUps} 次</span><span>累计等待 ${duration(total)}</span><time>${time(t.updatedAt)}</time></div>
     ${stale(t)?'<p class="label">已超过 24 小时无新交接，请核对进度。</p>':''}
     ${t.reason?`<p class="label">${esc(reasons[t.reason])}</p>`:''}<div class="id label">${esc(t.thread)}</div></summary>
-    <div class="pad"><div class="path">${t.steps.map(a=>`<span>${esc(a.from)} · ${esc(verbs[a.type])}<small>${time(a.at)}</small></span>`).join(' → ')}</div>
+    <div class="pad"><div class="delivery"><b>进度与排查</b><p>${esc(guidance(t,s))}</p></div>
+    <div class="path">${t.steps.map(a=>handoff(a,s)).join(' → ')}</div>
     <div class="bar"><i style="width:${local}%"></i><i style="width:${total?100-local:0}%"></i></div>
     <div class="line"><b class="ink">等本机 ${duration(t.localMs)}</b><b class="indigo end">等对端 ${duration(t.remoteMs)}</b></div><p class="note">按消息时间估算，包含传输和等待，受两端时钟影响。</p></div></details>`;
 }
@@ -64,18 +109,22 @@ function space(s){
   const tasks=s.threads.filter(t=>filter==='全部'||category(t)===filter);
   const count=g=>s.threads.filter(t=>category(t)===g).length;
   const synced=s.syncedAt?`上次同步 ${time(s.syncedAt)}`:'尚未同步';
-  const message={error:'团队同步失败，保留上次快照。请检查 Git 和网络。',local:'仅本机信息。请指定此空间的通信仓。'}[s.sync];
+  const message={error:'团队同步失败，保留上次快照。请用 doctor 检查通信仓权限与网络，恢复同步后再判断进度。',local:'仅本机信息。请指定此空间的通信仓。'}[s.sync];
+  const advice={stopped:'本机监听器已停止。如需处理来信，先核对空间和已授权成员，再用 start 启动。',stale:'本机监听器心跳过期。请用 status 检查进程和日志，确认没有正在执行的任务后再决定是否 restart。',degraded:s.phase==='retrying'?'本机正在重试收信。若持续失败，请检查网络、代理和通信仓访问权限。':'本机监听器状态异常。请用 status 检查当前阶段和超时情况。'}[s.health];
+  const usage=s.budget&&new Map(s.budget.peers.map(p=>[p.peer,p]));
   const more='registry:'+s.mailbox;
   return `<div class="top"><div><h1>协作看板</h1><p class="muted">${esc(s.name)}　/　${esc(s.mailbox)}　·　${synced}${s.sync==='loading'?'　同步中…':''}</p></div><span class="end">${tag(health[s.health]||'未知',s.health==='healthy'?'ok':'warn')}</span></div>
     ${message?`<p class="warning warn">${message}</p>`:''}
+    ${advice?`<p class="warning warn">${advice}</p>`:''}
     <section class="stats panel">${[['已授权成员',peers.length],['近期响应',peers.filter(p=>['recent','busy'].includes(p.state)).length],['进行中',count('进行中')],['需要关注',count('需关注')]].map(([title,n])=>`<div><small>${title}</small><strong>${n}</strong></div>`).join('')}</section>
-    <div class="grid"><aside><div class="team panel"><div class="pad"><h2>团队成员</h2><p class="label"><b>${esc(s.mailbox)}</b> · ${esc(s.runner)} · 本机</p><small>聊天${s.chat?'开启':'关闭'}　${esc(s.phase||'')}　轮询失败 ${s.pollFailures??'—'}</small><p class="muted">最近活动 ${time(s.latestActivityAt)}</p></div>
-    ${peers.map(m=>person(m,s.mailbox)).join('')||'<p class="person">还未授权成员</p>'}
-    ${others.length?`<details data-id="${esc(more)}" ${expanded.has(more)?'open':''}><summary class="pad line">已登记 · 未授权 ${others.length}<span class="end toggle"></span></summary>${others.map(m=>`<div class="person"><b>${esc(m.name)}</b><p>${esc(m.status||'暂无简介')}</p><small>登记活动 ${time(m.lastSeen)}</small></div>`).join('')}</details>`:''}</div>
-    <p class="note">近期响应取近 2 分钟的应答或 5 分钟内有效的执行回执。登记不代表在线，监听器应答也不能证明模型可用。</p></aside>
+    <div class="grid"><aside><div class="team panel"><div class="pad"><h2>团队成员</h2><p class="label"><b>${esc(s.mailbox)}</b> · ${esc(s.runner)} · 本机</p><small>聊天${s.chat?'开启':'关闭'}　${esc(s.phase||'')}　轮询失败 ${s.pollFailures??'—'}</small><p class="muted">最近活动 ${time(s.latestActivityAt)}</p>${budget(s.budget)}</div>
+    ${peers.map(m=>person(m,s.mailbox,usage?.get(m.name),s.strict)).join('')||'<p class="person">还未授权成员</p>'}
+    ${others.length?`<details data-id="${esc(more)}" ${expanded.has(more)?'open':''}><summary class="pad line">未授权 ${others.length}<span class="end toggle"></span></summary>${others.map(m=>`<div class="person"><b>${esc(m.name)}</b><p>${m.unpinned?'请先通过可信渠道核对并绑定成员身份':s.strict?'登记信息未经签名':esc(m.status||'暂无简介')}</p>${m.unpinned?'':`<small>登记活动 ${time(m.lastSeen)}</small>`}</div>`).join('')}</details>`:''}</div>
+    ${s.strict?'<p class="note">仅采信已绑定身份的签名邮件。登记简介未经签名，不展示或用于选人。</p>':''}
+    <p class="note">近期响应取近 2 分钟的应答或 5 分钟内未完成请求的模型启动回执。登记不代表在线，探测不证明已收取业务消息。</p></aside>
     <section><div class="panel"><div class="line pad tabs"><h2 style="margin-right:auto">协作线程</h2>${groups.map(g=>`<button data-box="${esc(s.mailbox)}" data-filter="${g}" class="${filter===g?'active':''}">${g}</button>`).join('')}</div>
     ${tasks.map(t=>thread(t,s)).join('')||`<div class="empty"><svg width="56" height="44" viewBox="0 0 56 44" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="7" width="44" height="31" rx="7"/><path d="M7 11L28 26L49 11"/></svg><b>${s.sync==='loading'?'读取协作记录中…':'这里还没有匹配的线程'}</b><p>向已授权成员发起提问或委派任务后，在这里查看进度。</p></div>`}</div>
-    <p class="note">最近 100 条线程 · 展开查看交接与耗时 · 不显示正文和工作路径</p></section></div>`;
+    <p class="note">最近 100 条线程 · 展开查看投递证据、排查建议与耗时 · 不显示正文和工作路径</p><p class="note">只显示信箱中可核对的记录。归档不等于执行；缺少回执不等于未收到，旧版可能不发送回执。</p></section></div>`;
 }
 function render(){
   const scroll=[...board.querySelectorAll('.team')].map(x=>x.scrollTop);

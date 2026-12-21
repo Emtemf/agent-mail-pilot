@@ -88,6 +88,17 @@ test('missing inputs, execution failures and explicit blocks expose only fixed r
   }
 });
 
+test('both sides can find the failed listener input even after the coordinator echoes the failure', () => {
+  const failed = mail('r', 'RESULT', 'bob', 'alice', 30, { replyTo: 't', failed: true });
+  const blocked = mail('b', 'BLOCKED', 'alice', 'bob', 40, { replyTo: 'r', failed: true });
+  for (const viewer of ['alice', 'bob']) {
+    const source = (...tail) => view([goal, task, ...tail], viewer).threads[0].failure;
+    assert.deepEqual(source(failed, blocked), { mailbox: 'bob', requestId: 't' });
+    assert.deepEqual(source(result, blocked), { mailbox: 'alice', requestId: 'r' });
+    assert.equal(source(result, done), undefined);
+  }
+});
+
 test('chat follows the latest question, excludes idle gaps and never treats a question as presence', () => {
   const next = mail('next', 'CHAT', 'bob', 'alice', 500_000);
   const { threads: [row], presence } = view([next, response, question, { ...response }]);
@@ -129,10 +140,96 @@ test('presence requires a linked probe or reply and expires busy status at exact
     { at: start + 10, source: 'PONG', chatEnabled: false });
   assert.deepEqual(view([...history, result]).presence.get('bob'), { at: start + 30, source: 'RESULT', chatEnabled: false });
   const chatProgress = mail('work', 'PROGRESS', 'bob', 'alice', 500_000, { text: 'received', replyTo: 'q' });
-  assert.equal(view([question, chatProgress]).presence.get('bob').busyUntil, start + 800_000);
+  assert.deepEqual(view([question, chatProgress]).presence.get('bob'), { at: start + 500_000, source: 'PROGRESS' });
   assert.equal(view([question, chatProgress, response]).presence.get('bob').source, 'RESPONSE');
   assert.equal(view([goal, task, { ...live, from: 'carol' }, { ...live, ts: new Date(now + 1).toISOString() },
     pong, { ...ping, thread: 'wrong' }, { ...response, id: 'random' }]).presence.size, 0);
+});
+
+test('archiving and probes do not certify acceptance or execution of a business request', () => {
+  const ping = mail('ping', 'PING', 'alice', 'bob', 500_000, { text: 'probe' });
+  const pong = mail('pong', 'PONG', 'bob', 'alice', 500_001, { text: 'online', replyTo: 'ping' });
+  const invalid = [
+    mail('wrong', 'PROGRESS', 'bob', 'alice', 500_002, { text: 'running', replyTo: 'ping' }),
+    mail('other', 'PROGRESS', 'carol', 'alice', 500_003, { text: 'received', replyTo: 'q' }),
+    mail('reverse', 'PROGRESS', 'alice', 'bob', 500_004, { text: 'running', replyTo: 'q' }),
+    mail('alias', 'PROGRESS', 'bob', 'alice', 500_005, { text: 'deferred', replyTo: 'q', project: 'web' }),
+    mail('late', 'PROGRESS', 'bob', 'alice', 600_001, { text: 'received', replyTo: 'q' }),
+  ];
+  const archived = { ...question, archived: true };
+  for (const copies of [[archived, question], [question, archived]]) {
+    const { threads, presence } = view([...copies, ...invalid, ping, pong]);
+    assert.deepEqual(threads.map(t => t.state), ['CHAT']);
+    assert.deepEqual(threads[0].steps, [{ type: 'CHAT', at: start + 20, from: 'alice', archived: true }]);
+    assert.deepEqual(presence.get('bob'), { at: start + 500_001, source: 'PONG' });
+  }
+  assert.deepEqual(view([ping, pong, ...invalid]).threads, []);
+});
+
+test('accepted, deferred and started receipts do not change wait accounting, survive TTL, and yield to results', () => {
+  const signal = (text, ms) => mail(text, 'PROGRESS', 'bob', 'alice', ms, { replyTo: 't', text, note: secret });
+  const received = signal('received', 350_000), deferred = signal('deferred', 400_000), running = signal('running', 400_000);
+  const held = [goal, task, deferred, received];
+  assert.equal(view([goal, task, received]).threads[0].state, 'RECEIVED');
+  const { threads: [row], presence } = view(held);
+  assert.equal(row.state, 'DEFERRED');
+  assert.equal(row.updatedAt, start + 400_000);
+  assert.equal(row.remoteMs, 599_990);
+  assert.equal(presence.get('bob').busyUntil, undefined);
+  const started = [running, ...held];
+  assert.equal(view(started).threads[0].state, 'STARTED');
+  assert.equal(view(started).presence.get('bob').busyUntil, start + 700_000);
+  const expired = summarize(started.toReversed(), 'alice', ['bob'], start + 700_000);
+  assert.equal(expired.presence.size, 0);
+  assert.equal(expired.threads[0].state, 'STARTED');
+  assert.deepEqual(expired.threads[0].steps.at(-1).receipts, [
+    { stage: 'received', at: start + 350_000 }, { stage: 'deferred', at: start + 400_000 }, { stage: 'running', at: start + 400_000 },
+  ]);
+  assert.equal(view([...started, result]).threads[0].state, 'RESULT');
+  const completed = view([...started, result, done]);
+  assert.equal(completed.threads[0].state, 'DONE');
+  assert.equal(completed.threads[0].updatedAt, start + 40);
+  assert.doesNotMatch(JSON.stringify(completed.threads), /private|file\.txt/);
+  const next = mail('next', 'TASK', 'alice', 'bob', 50, { replyTo: 'r', project: 'web' });
+  assert.equal(view([...started, result, next]).threads[0].state, 'TASK');
+});
+
+test('the coordinator can defer a result, but only a linked successful DONE accepts it', () => {
+  const hold = mail('hold', 'PROGRESS', 'alice', 'bob', 500_000, { replyTo: 'r', text: 'deferred' });
+  const history = [goal, task, result, hold];
+  const { threads: [row], presence } = view(history, 'bob');
+  assert.equal(row.state, 'DEFERRED');
+  assert.equal(row.steps.at(-1).type, 'RESULT');
+  assert.equal(row.remoteMs, 599_980);
+  assert.deepEqual(presence.get('alice'), { at: start + 500_000, source: 'PROGRESS' });
+  assert.equal(view([goal, task, missing, hold]).threads[0].reason, 'NEED_INFO');
+  assert.equal(view([...history, done], 'bob').threads[0].state, 'DONE');
+  assert.equal(view([...history, done], 'bob').presence.size, 0);
+});
+
+test('a reversed chat follow-up uses its own receipts, not the earlier question or a stale deferral', () => {
+  const deferred = mail('d', 'PROGRESS', 'bob', 'alice', 500_000, { replyTo: 'q', text: 'deferred' });
+  assert.equal(view([question, deferred]).threads[0].state, 'DEFERRED');
+  const follow = mail('next', 'CHAT', 'bob', 'alice', 500_010);
+  const received = mail('ok', 'PROGRESS', 'alice', 'bob', 500_020, { replyTo: 'next', text: 'received' });
+  const history = [question, deferred, response, follow, received];
+  const { threads: [row], presence } = view(history);
+  assert.equal(row.state, 'RECEIVED');
+  assert.equal(row.localMs, 99_990);
+  assert.equal(presence.get('bob').source, 'RESPONSE');
+  assert.equal(view(history, 'bob').presence.get('alice').busyUntil, undefined);
+});
+
+test('review subject is restricted to read-only GOAL and follows ordinary linked business replies', () => {
+  const subject = 'agent-mail-pilot/review';
+  const readOnly = item => ({ ...item, body: JSON.stringify({ ...JSON.parse(item.body), readOnly: true }) });
+  const review = { ...readOnly(goal), subject };
+  const [row] = view([review, readOnly(task), readOnly(result), readOnly(done)]).threads;
+  assert.equal(row.state, 'DONE');
+  assert.equal(row.readOnly, true);
+  assert.deepEqual(view([{ ...goal, subject }, { ...question, subject }]).threads, []);
+  assert.equal(view([review, { ...readOnly(task), subject }, readOnly(result), readOnly(done)]).threads[0].state, 'GOAL');
+  assert.equal(view([review, task, result, done]).threads[0].state, 'AMBIGUOUS');
 });
 
 test('malformed, unrelated, future and unapproved mail cannot seed a thread or presence', () => {

@@ -24,6 +24,7 @@ let previousChat;
 function answer(prompt) {
   if (process.env.PILOT_IN_LISTENER !== '1') throw new Error('Missing listener context');
   const incoming = JSON.parse(prompt.trimEnd().split('\\n').at(-1));
+  if (Array.isArray(incoming)) return incoming.map(item => item.text).join(' + ');
   if (incoming.type === 'GOAL' && incoming.text === 'premature') return JSON.stringify({type:'DONE', text:'no evidence'});
   if (incoming.type === 'GOAL' && incoming.text.includes('identify the source')) return JSON.stringify({type:'TASK', text:'locate report'});
   if (incoming.type === 'TASK' && incoming.text === 'locate report') {
@@ -61,6 +62,73 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 });
 `;
 
+test('signed bursts share a wake, forged mail stays unread and a deferred chat resumes after restart', { timeout: 30000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pilot-burst-'));
+  const workspace = join(root, 'project'), home = join(root, 'receiver'), sender = join(root, 'sender');
+  const backend = `file://${join(root, 'mail').replaceAll('\\', '/')}`;
+  const runner = join(root, 'runner.cjs');
+  const { identity, signMail, verifyMail } = await import('./identity.mjs');
+  const { Bus, createBackend } = await import(pathToFileURL(join(cli, '../index.js')).href);
+  const store = await createBackend(backend), bus = new Bus(store);
+  let child, exited, log = '';
+  async function stop() {
+    if (child?.connected) child.disconnect();
+    await exited;
+  }
+  t.after(async () => { await stop(); await rm(root, { recursive: true, force: true, maxRetries: 5 }); });
+  await Promise.all([home, sender, workspace].map(path => mkdir(path)));
+  await writeFile(runner, runnerSource);
+  await writeFile(join(workspace, 'chat-source.txt'), 'resumed evidence');
+  const receiver = { home, config: { agent: 'receiver', peers: ['sender'], backend, workspace, budget: { hourly: 1, perPeer: 1 } } };
+  const writer = { home: sender, config: { agent: 'sender', peers: ['receiver'], backend, workspace } };
+  for (const [a,b] of [[writer,receiver],[receiver,writer]]) {
+    const { invite } = await identity({ ...a, action: 'invite', opts: { peer: b.config.agent } });
+    await identity({ ...b, action: 'trust', opts: { invite } });
+  }
+  const chat = (text, thread = 'burst') => ({ from: 'sender', to: 'receiver', thread, subject,
+    body: JSON.stringify({ type: 'CHAT', text, track: true }) });
+  const forged = await bus.send(chat('forged'));
+  const signed = new Bus({ put: (key, bytes) => store.put(key, Buffer.from(JSON.stringify(signMail(sender, JSON.parse(bytes))))) });
+  const first = await signed.send(chat('one')), second = await signed.send(chat('two'));
+  const last = await signed.send(chat('other thread', 'separate'));
+  function start() {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(AGENTCOMM_|PILOT_)/i.test(k)));
+    Object.assign(env, { AGENTCOMM_BACKEND: backend, AGENTCOMM_CLI: cli, AGENTCOMM_AGENT: 'receiver', AGENTCOMM_ALLOWED_PEERS: 'sender',
+      AGENTCOMM_PROFILE_HOME: home, AGENTCOMM_RUNNER: 'omp', AGENTCOMM_RUNNER_BIN: process.execPath, AGENTCOMM_OMP_CLI: runner,
+      AGENTCOMM_WORKSPACE: workspace, AGENTCOMM_POLL_MS: '1000', AGENTCOMM_OUTBOX_DIR: join(home, 'outbox'),
+      AGENTCOMM_CHAT_INTAKE_SINCE: '2020-01-01T00:00:00Z' });
+    child = spawn(process.execPath, [listener], { cwd: workspace, env, stdio: ['ignore','pipe','pipe','ipc'] });
+    exited = once(child, 'exit');
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { log += chunk; });
+  }
+  async function waitFor(check) {
+    const until = Date.now() + 10000;
+    while (child.exitCode === null && Date.now() < until) {
+      const replies = await bus.peek('sender');
+      assert.ok(replies.every(m => verifyMail(sender, m)));
+      const packets = replies.map(m => JSON.parse(m.body));
+      if (check(packets)) return packets;
+      await delay(50);
+    }
+    assert.fail(log);
+  }
+  start();
+  const packets = await waitFor(items => items.some(p => p.replyTo === last.id && p.text === 'deferred'));
+  for (const { id } of [first, second]) {
+    assert.deepEqual(packets.filter(p => p.type === 'RESPONSE' && p.replyTo === id).map(p => p.text), ['one + two']);
+  }
+  assert.deepEqual((await bus.peek('receiver')).map(m => m.id), [forged.id, last.id]);
+  await stop();
+  const file = join(home, 'wakes.json');
+  const state = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(state.starts.length, 1);
+  state.starts[0].at -= 3600001;
+  await writeFile(file, JSON.stringify(state));
+  start();
+  await waitFor(items => items.some(p => p.replyTo === last.id && p.type === 'RESPONSE' && p.text === 'resumed evidence'));
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).deferred, []);
+  assert.equal(log.match(/OMP turn:/g)?.length, 2);
+});
 for (const transport of ["file", "git"]) test(`approved peers exchange chat replies and goals over ${transport}`, { timeout: 145_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "agent-mail-collab-"));
   const bus = join(root, "mail");
@@ -105,12 +173,17 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     args.push("send", to, typeof body === "string" ? body : JSON.stringify(body));
     return JSON.parse((await exec(process.execPath, args, { cwd: root, env, timeout: 5000 })).stdout);
   }
+  // Re-list membership on every poll but read each immutable mail blob once.
+  const blobs = new Map();
   async function messages(state, agent) {
     if (transport === "git") {
       const git = async args => (await exec("git", ["--git-dir", bus, ...args], { cwd: root, env })).stdout.trim();
-      const rev = await git(["rev-parse", "refs/heads/agentcomm"]);
-      const paths = await git(["ls-tree", "-r", "--name-only", rev, "--", `${state}/${agent}/`]);
-      return paths ? Promise.all(paths.split(/\r?\n/).map(async path => JSON.parse(await git(["show", `${rev}:${path}`])))) : [];
+      const ids = await git(['ls-tree', '-r', '--object-only', 'refs/heads/agentcomm', '--', `${state}/${agent}/`]);
+      if (!ids) return [];
+      return Promise.all(ids.split(/\r?\n/).map(id => {
+        if (!blobs.has(id)) blobs.set(id, git(['cat-file', 'blob', id]).then(JSON.parse));
+        return blobs.get(id);
+      }));
     }
     const dir = join(bus, state, agent);
     const files = await readdir(dir).catch(error => {
@@ -263,6 +336,7 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     const pong = await request('probe-check', {type:'PING',text:'probe'}, 'PONG');
     assert.equal(pong.text, 'online');
     assert.equal(pong.chatEnabled, true);
+    assert.equal(pong.readOnlyReview, true);
     assert.ok(!('projectAvailable' in pong));
     for (const project of ['extra', 'missing']) {
       const status = await request(`probe-check-${project}`, {type:'PING',text:'probe',project}, 'PONG');

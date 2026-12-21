@@ -459,6 +459,20 @@ test('local Git snapshot sees pending goals and distinguishes unreachable backen
   });
 });
 
+test('watch identifies the failed delegate input, not the final BLOCKED receipt or untrusted body', async t => {
+  const { read, run, bus } = await fixture(t);
+  const { thread, id } = await read('send', '--peer', 'bob', '--objective', 'verify');
+  const send = (from, to, body) => bus.send({ from, to, thread, subject, body: JSON.stringify({ text: 'test', ...body }) });
+  const task = await send('alice', 'bob', { type: 'TASK', replyTo: id });
+  const result = await send('bob', 'alice', { type: 'RESULT', replyTo: task.id, failed: true, failure: { mailbox: 'carol' } });
+  await send('alice', 'bob', { type: 'BLOCKED', replyTo: result.id });
+  await assert.rejects(run('watch', '--thread', thread, '--request', id, '--timeout-ms', '4000'), error => {
+    assert.equal(error.code, 2);
+    assert.deepEqual(JSON.parse(error.stdout).failure, { mailbox: 'bob', requestId: task.id });
+    return true;
+  });
+});
+
 test('watch never reports acceptance before delegation or for failed, incomplete or cross-project work', async t => {
   const { read, run, bus } = await fixture(t);
   for (const fields of [null, {failed:true}, {needInfo:{missing:['key']}}, {project:'other'}]) {

@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const base = resolve(process.env.LOCALAPPDATA || homedir(), '.agent-mail-pilot');
 const spaces = join(base, 'spaces');
-const routed = new Set(['send', 'probe', 'watch', 'peers', 'publish']);
+const routed = new Set(['send', 'probe', 'watch', 'peers', 'publish', 'review', 'related', 'intent', 'decide']);
 
 function contains(parent, child) {
   const path = relative(parent, child);

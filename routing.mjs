@@ -1,7 +1,8 @@
 import { saveProfile } from './pilot-setup.mjs';
+import { peerAccess } from './identity.mjs';
 
 const isName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
-const approved = ({ agent, peers }, peer) => isName(peer) && peers.includes(peer) && peer.toLowerCase() !== agent.toLowerCase();
+const approved = (config, peer) => isName(peer) && Boolean(peerAccess(config, peer)) && peer.toLowerCase() !== config.agent.toLowerCase();
 
 export function requirePeer(config, peer) {
   if (!approved(config, peer)) throw new Error('Choose another approved mailbox with --peer NAME');
@@ -39,9 +40,9 @@ export function removePeerPreferences(config, peer) {
 }
 
 const historyWindow = 30 * 24 * 60 * 60 * 1000;
-const generic = new Set('the and you can for with from this that please check help review task verify project are how what which our your'.split(' '));
+export const generic = new Set('the and you can for with from this that please check help review task verify project are how what which our your'.split(' '));
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' });
-const tokens = value => (value.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []).flatMap(token =>
+export const tokens = value => (value.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []).flatMap(token =>
   /\p{Script=Han}/u.test(token) ? Array.from(segmenter.segment(token), part => part.segment) : [token]);
 for (const word of ['帮忙','检查','这个','项目','验证','任务','一下','请问','可以','需要','我们','问题','分析','协作','负责','看看']) generic.add(word);
 

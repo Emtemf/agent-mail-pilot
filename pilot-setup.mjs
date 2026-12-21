@@ -313,6 +313,7 @@ export async function init(ctx) {
   const { home, opts } = ctx;
   const peers = Array.isArray(opts.peers) ? opts.peers : [opts.peers];
   const config = {
+    ...(ctx.identity ? { identity: ctx.identity } : {}),
     agent: text(opts.agent, '--agent'),
     peers: peers.flatMap(value => text(value, '--peers').split(',').map(name => name.trim())),
     workspace: resolve(text(opts.workspace, '--workspace')),

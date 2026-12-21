@@ -324,7 +324,7 @@ function recoveryAction({ health, phase }, config) {
   return 'inspect-log';
 }
 
-export async function service({ root, home, config, opts = {}, env, action }) {
+export async function service({ root, home, config, opts = {}, env, action, quiet = false }) {
   if (!['start', 'restart', 'stop', 'status', 'autostart'].includes(action)) throw new Error(`Unknown service action: ${action}`);
   const off = action === 'autostart' && Boolean(opts.off);
   const launch = action === 'start' || action === 'restart';
@@ -368,6 +368,6 @@ export async function service({ root, home, config, opts = {}, env, action }) {
   }
   if (launch && !result.pid) throw new Error(`Listener launch unconfirmed. Check ${log}`);
   const label = !running ? 'stopped' : !launch ? 'running' : code === 10 ? 'already running' : action === 'restart' ? 'restarted' : 'started';
-  console.log(`Listener ${label}: ${JSON.stringify(result)}`);
+  if (!quiet) console.log(`Listener ${label}: ${JSON.stringify(result)}`);
   return result;
 }

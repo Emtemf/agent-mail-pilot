@@ -57,11 +57,13 @@ export function createOutbox(backend, agent, workspace) {
   }
   return {
     async prepare() { await mkdir(dir, { recursive: true, mode: 0o700 }); },
-    async reply(message, peer, generate, onFailure) {
+    async reply(message, peer, generate, onFailure, admit) {
       const file = path(message, peer);
       const saved = await queued(file, message.id);
       if (saved) return saved;
 
+      // Do not leave an interrupted-execution claim for work still in queue.
+      if (admit && !await admit()) return;
       const attempts = `${file}.attempts`;
       const { owner, interrupted } = await claim(attempts, message.id);
       try {

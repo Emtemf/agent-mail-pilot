@@ -1,9 +1,10 @@
 import './quiet-git.mjs';
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mailVerifier, peerAccess, strictProfile } from './identity.mjs';
 import { on } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { goalChain } from './goal-chain.mjs';
+import { failureSource, goalChain } from './goal-chain.mjs';
 import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
 import { resolveRoute, requirePeer } from './routing.mjs';
 import { load } from './pilot-spaces.mjs';
@@ -21,7 +22,7 @@ const hasText = value => typeof value === 'string' && value.trim().length > 0;
 const terminal = state => state === 'DONE' || state === 'BLOCKED' || state === 'RESPONSE' || state === 'online';
 const progressTtl = 5 * 60_000;
 
-function duration(value, flag, minimum) {
+export function duration(value, flag, minimum) {
   const ms = Number(value);
   if (!/^\d+$/.test(value) || !Number.isInteger(ms) || ms < minimum || ms > 2147483647) {
     throw new Error(`${flag} must be an integer between ${minimum} and 2147483647 ms`);
@@ -31,7 +32,8 @@ function duration(value, flag, minimum) {
 
 // Acknowledgement moves the same message from inbox to read. Read Git at one
 // revision; on disk follow a move that races the list/get pair. Never ack.
-async function history(backend, names, thread, ping) {
+export async function history(backend, names, thread, ping, home = process.env.AGENTCOMM_PROFILE_HOME) {
+  const verified = mailVerifier(home);
   const select = key => {
     const [box, recipient, file, extra] = key.split('/');
     return (box === 'inbox' || box === 'read') && (ping ? recipient === ping.from : names.has(recipient)) && file?.endsWith('.json') && !extra;
@@ -45,9 +47,10 @@ async function history(backend, names, thread, ping) {
     let mail, body;
     try {
       mail = JSON.parse(bytes.toString('utf8'));
-      if (mail?.thread !== thread || mail.subject !== subject || !isName(mail.id) ||
-          mail.to !== key.split('/')[1] || !names.has(mail.from)) return;
+      if (mail?.thread !== thread || !isName(mail.id) || mail.to !== key.split('/')[1] ||
+          !names.has(mail.from) || !verified(mail)) return;
       body = JSON.parse(mail.body);
+      if (mail.subject !== (body?.type === 'GOAL' && body.readOnly === true ? 'agent-mail-pilot/review' : subject)) return;
     } catch { return; }
     if (!hasText(body?.text)) return;
     // Probe replies and progress never enter either business reply chain.
@@ -60,6 +63,7 @@ async function history(backend, names, thread, ping) {
         pongBody = mail.body;
         pong = { messageId: mail.id };
         if (typeof body.chatEnabled === 'boolean') pong.chatEnabled = body.chatEnabled;
+        if (typeof body.readOnlyReview === 'boolean') pong.readOnlyReview = body.readOnlyReview;
         if (ping.project && body.project === ping.project && typeof body.projectAvailable === 'boolean') {
           pong.projectAvailable = body.projectAvailable;
         }
@@ -67,7 +71,7 @@ async function history(backend, names, thread, ping) {
       return;
     }
     if (body.type === 'PROGRESS') {
-      if (typeof mail.ts === 'string' && isName(body.replyTo) && (body.text === 'received' || body.text === 'running')) {
+      if (typeof mail.ts === 'string' && isName(body.replyTo) && ['received','running','deferred'].includes(body.text)) {
         progress.push({ from: mail.from, to: mail.to, replyTo: body.replyTo, stage: body.text, at: Date.parse(mail.ts) });
       }
       return;
@@ -89,6 +93,11 @@ async function history(backend, names, thread, ping) {
       chats.set(mail.id, mail);
     } else messages.set(mail.id, mail);
   }
+  await readSelected(backend, select, add);
+  return { messages, chats, progress, pong };
+}
+
+export async function readSelected(backend, select, add) {
   if (backend.snapshot) {
     const { bodies } = await backend.snapshot('', { bodies: select });
     for (const [key, bytes] of bodies) add(key, bytes);
@@ -102,7 +111,6 @@ async function history(backend, names, thread, ping) {
       }
     }
   }
-  return { messages, chats, progress, pong };
 }
 
 // Only an unanswered request at the tip of the chain can have live progress.
@@ -151,7 +159,7 @@ function traceChat({ chats, progress }, agent, thread, seed) {
 
 // Order by causality, not filenames or clocks on different machines. The
 // coordinator decides after GOAL or RESULT; only the delegate answers TASK.
-function trace(snapshot, agent, thread, seed, request) {
+export function trace(snapshot, agent, thread, seed, request) {
   // Resolve the receipt against approved history, never against the latest question.
   if (!seed && request) {
     const chat = snapshot.chats.get(request);
@@ -166,7 +174,7 @@ function trace(snapshot, agent, thread, seed, request) {
   const { messages, progress } = snapshot;
   const goals = [...messages.values()].filter(({ id, from, envelope }) => envelope.type === 'GOAL' &&
     (from === agent || envelope.peer === agent) && (!seed ||
-      (id === seed.id && from === seed.coordinator && envelope.peer === seed.peer)));
+      ((id === seed.id || (seed.readOnly === true && seed.id === undefined)) && from === seed.coordinator && envelope.peer === seed.peer)));
   if (!goals.length) return seed ? undefined : traceChat(snapshot, agent, thread);
   if (!seed && [...snapshot.chats.values()].some(item => item.envelope.type === 'CHAT' && (item.from === agent || item.to === agent))) {
     throw new Error(`Ambiguous thread in ${thread}; specify --request ID`);
@@ -174,16 +182,27 @@ function trace(snapshot, agent, thread, seed, request) {
   if (goals.length !== 1) throw new Error(`Ambiguous GOAL in ${thread}; refusing to infer completion`);
   const [goal] = goals;
   const { id, from: coordinator, envelope: { peer } } = goal;
-  const latest = goalChain(messages, goal, thread).at(-1);
+  if (seed?.readOnly === true && (goal.envelope.readOnly !== true || goal.envelope.project !== seed.project ||
+      (seed.objectiveHash && createHash('sha256').update(goal.envelope.text).digest('hex') !== seed.objectiveHash))) {
+    throw new Error(`Invalid goal chain in ${thread}; refusing to infer completion`);
+  }
+  const chain = goalChain(messages, goal, thread);
+  const latest = chain.at(-1);
   const state = latest === goal ? 'queued' : latest.envelope.type;
   const receipt = { id, thread, coordinator, peer, state, messageId: latest.id };
-  if (state === 'TASK') return pending(receipt, latest, progress);
+  if (state === 'TASK' || state === 'RESULT') pending(receipt, latest, progress);
   if (state === 'RESULT' && latest.envelope.failed !== true) {
     const missing = latest.envelope.needInfo?.missing;
     // Mail can contain sensitive data and control characters. Report only the count.
     if (Array.isArray(missing) && missing.length && missing.every(hasText)) receipt.missingCount = missing.length;
   }
   if (terminal(state)) receipt.text = latest.envelope.text;
+  const failure = failureSource(chain);
+  if (failure) receipt.failure = failure;
+  if (terminal(state) && goal.envelope.readOnly === true) {
+    const result = chain.at(-2);
+    if (result?.envelope.type === 'RESULT') receipt.result = { id: result.id, text: result.envelope.text };
+  }
   return receipt;
 }
 
@@ -298,7 +317,7 @@ function resumeHint(ctx, thread, request) {
   return ` Resume with watch --thread ${thread}${pin}${scope}; do not resubmit.`;
 }
 
-async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) {
+export async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false, once = false }) {
   const { config, env, action, opts: { request } } = ctx;
   const probe = action === 'probe';
   const { agent, peers } = config;
@@ -312,6 +331,7 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
   const resume = () => thread && !probe ? resumeHint(ctx, thread, current?.id ?? seed?.id ?? request) : '';
   const status = () => {
     const { state = 'checking mailbox', progress, missingCount } = current ?? {};
+    if (current?.failure) return `${state} (failure reported by ${current.failure.mailbox}, check listener log for ${current.failure.requestId})`;
     if (missingCount) return `${state} (NEED_INFO, ${missingCount} missing input${missingCount === 1 ? '' : 's'}, awaiting coordinator follow-up)`;
     return progress?.expires > Date.now() ? `${state} (${progress.stage})` : state;
   };
@@ -330,8 +350,9 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
         continue;
       }
       if (result.error) throw new Error(result.error + resume());
-      if (!thread || terminal(result.state)) return result;
+      if (once || !thread || terminal(result.state)) return result;
       current = result;
+      if (quiet) continue;
       report();
       clearTimeout(expiry);
       if (result.progress) {
@@ -351,7 +372,7 @@ async function observe(ctx, { thread, seed, timeoutMs, pollMs, quiet = false }) 
   }
 }
 
-async function submit({ config, env }, argv, operation, input) {
+export async function submit({ config, env }, argv, operation, input) {
   try {
     if (process.platform === 'win32') argv.unshift('--import', new URL('./quiet-git.mjs', import.meta.url).href);
     const command = run(process.execPath, argv, {
@@ -366,20 +387,26 @@ async function submit({ config, env }, argv, operation, input) {
   }
 }
 
-async function sendDirect(ctx, peer, thread, envelope) {
+export async function sendDirect(ctx, peer, thread, envelope) {
   // A snapshot or a PING can take long enough for the operator to revoke a peer.
-  if (ctx.action === 'send' && JSON.stringify(load(ctx)) !== JSON.stringify(ctx.config)) {
+  if (['send','review'].includes(ctx.action) && JSON.stringify(load(ctx)) !== JSON.stringify(ctx.config)) {
     throw new Error('Profile changed during routing. No work sent. Review the current space.');
   }
   const { agent, cli, backend } = ctx.config;
   const body = JSON.stringify(envelope);
   const goal = envelope.type === 'GOAL';
+  const subject = goal && envelope.readOnly === true ? 'agent-mail-pilot/review' : 'agent-mail-pilot/collab';
+  const access = peerAccess(ctx.config, peer);
+  if (!access || (goal && !['read','write'].includes(access)) ||
+      (envelope.type === 'CHAT' && (access === 'probe' || (access === 'chat' && envelope.project !== undefined)))) {
+    throw new Error(`No local permission for this exchange with ${peer}. Check identity and access.`);
+  }
   const to = goal ? agent : peer;
   const operation = goal ? 'Goal' : envelope.type === 'PING' ? 'Probe' : 'Chat';
   let delivery;
   try {
     const submission = `${operation} submission`;
-    delivery = backend.startsWith('git+')
+    delivery = backend.startsWith('git+') || strictProfile(ctx.config)
       ? await submit(ctx, [fileURLToPath(new URL('./git-inbox.mjs', import.meta.url))], submission,
         JSON.stringify({ send: { from: agent, to, thread, body, subject } }))
       : await submit(ctx, [cli, '--as', agent, '--backend', backend, '--direct', '--json',
@@ -398,7 +425,7 @@ async function sendDirect(ctx, peer, thread, envelope) {
   return { id: delivery.id, thread, ...sender, peer, state: 'queued' };
 }
 
-function validateProfile({ config, env }) {
+export function validateProfile({ config, env }) {
   const { agent, peers, backend, cli } = config;
   if (!isName(agent) || !Array.isArray(peers) || !peers.every(isName) || !hasText(cli) ||
       !/^(file|git\+(file|https?|ssh)):\/\/.+/.test(backend) || env.AGENTCOMM_BACKEND !== backend ||
@@ -407,7 +434,7 @@ function validateProfile({ config, env }) {
   }
 }
 
-function validateSend({ env }, project) {
+export function validateSend({ env }, project) {
   if (env.PILOT_IN_LISTENER === '1' || process.env.PILOT_IN_LISTENER === '1') {
     throw new Error('Nested sends are disabled inside listener runs');
   }
@@ -468,7 +495,16 @@ export async function mail(ctx) {
     if (record?.name !== agent || record.status !== description) throw new Error('Unexpected registration receipt; check peers before retrying');
     return print({ name: agent, status: record.status, state: 'published' });
   }
-  if (action === 'peers') return print(await observe(ctx, { timeoutMs: 180000 }));
+  if (action === 'peers') {
+    const result = await observe(ctx, { timeoutMs: 180000 });
+    if (strictProfile(config)) {
+      for (const entry of result.peers) {
+        entry.approved = Boolean(peerAccess(config, entry.name));
+        delete entry.status; // Registry descriptions are not signed.
+      }
+    }
+    return print(result);
+  }
   if (!['send', 'watch'].includes(action)) throw new Error('Use send, probe, watch, peers or capability publish --description TEXT');
   const timeoutMs = duration(opts.timeoutMs ?? 1800000, '--timeout-ms', 1);
   const pollMs = duration(opts.pollMs ?? (opts.wait && backend.startsWith('git+') ? 3000 : 15000), '--poll-ms', 1000);

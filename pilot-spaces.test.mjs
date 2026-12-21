@@ -54,7 +54,7 @@ test('an ambiguous directory, unknown member or stale home never selects another
   assert.doesNotMatch((await run('spaces')).stdout, /^a\t/m);
 });
 
-test('legacy public profiles require consent and pinned profiles reject redirection before delivery', async t => {
+test('the tool repository is never a mailbox, even with saved consent or a different branch', async t => {
   const { run, file } = await fixture(t);
   const config = JSON.parse(await readFile(file('a'), 'utf8'));
   config.backend = 'git+https://github.com/Emtemf/agent-mail-pilot.git';
@@ -63,7 +63,15 @@ test('legacy public profiles require consent and pinned profiles reject redirect
   await assert.rejects(probe(), /Backend changed/);
   delete config.confirmedBackend;
   await writeFile(file('a'), JSON.stringify(config));
-  await assert.rejects(probe(), /Legacy public mailbox/);
+  await assert.rejects(probe(), /public Pilot repository/);
+  config.confirmedBackend = config.backend;
+  await writeFile(file('a'), JSON.stringify(config));
+  await assert.rejects(probe(), /public Pilot repository/);
+  await assert.rejects(run('join', '--space', 'a', '--backend', config.backend), /public Pilot repository/);
+  for (const uri of ['git+ssh://git@github.com/EMTEMF/Agent-Mail-Pilot?branch=team',
+    'git+https://github.com/Emtemf/agent-mail-pilot.git/?channel=private']) {
+    await assert.rejects(run('init', '--space', 'other', '--backend', uri), /public Pilot repository/);
+  }
   await run('instructions', '--off', '--space', 'a');
 });
 

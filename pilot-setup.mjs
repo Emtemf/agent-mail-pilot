@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { checkSpace } from './pilot-spaces.mjs';
-import { gitHint, networkEnv } from './git-network.mjs';
+import { gitHint, networkEnv, rejectToolMailbox } from './git-network.mjs';
 
 const agentcomm = '@yonidavidson/agentcomm';
 const pin = '0.21.1';
@@ -55,6 +55,7 @@ export function backendInfo(value) {
   let url;
   try { url = new URL(value.slice(4)); } catch { throw invalid; }
   if (!url.pathname || url.pathname === '/' || url.password || (url.username && url.protocol !== 'ssh:')) throw invalid;
+  rejectToolMailbox(value);
   const params = url.searchParams;
   for (const key of params.keys()) {
     if (!['branch', 'channel'].includes(key) || params.getAll(key).length !== 1) throw invalid;
@@ -266,7 +267,8 @@ async function selectRunner(opts, paths, env) {
   throw new Error('No runner found. Install Codex, Claude Code or Bun + Oh My Pi, or specify --runner and --runner-bin');
 }
 
-async function selectCli({ home, opts }, paths, env) {
+export async function selectCli(ctx, paths = locations(ctx), env = ctx.env) {
+  const { home, opts } = ctx;
   if (opts.cli !== undefined) {
     const cli = resolve(text(opts.cli, '--cli'));
     validateCli(cli);

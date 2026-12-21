@@ -3,11 +3,12 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { gitHint, retryGitFetch, revisionReader } from './git-network.mjs';
+import { gitHint, rejectToolMailbox, retryGitFetch, revisionReader } from './git-network.mjs';
 
 export const backend = process.env.AGENTCOMM_BACKEND;
 function requireBackend() {
   if (!backend?.trim()) throw new Error('Set AGENTCOMM_BACKEND explicitly before starting a listener or router.');
+  rejectToolMailbox(backend);
 }
 export const cli = process.env.AGENTCOMM_CLI || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@yonidavidson', 'agentcomm', 'dist', 'cli.js');
 const sdk = () => import(pathToFileURL(join(dirname(cli), 'index.js')).href);

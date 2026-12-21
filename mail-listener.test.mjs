@@ -135,7 +135,9 @@ test('signed bursts share a wake, forged mail stays unread and a deferred chat r
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).deferred, []);
   assert.equal(log.match(/OMP turn:/g)?.length, 2);
 });
-for (const transport of ["file", "git"]) test(`approved peers exchange chat replies and goals over ${transport}`, { timeout: 145_000 }, async t => {
+for (const transport of ["file", "git"]) test(`approved peers exchange chat replies and goals over ${transport}`, { timeout: transport === 'git' ? 240_000 : 145_000 }, async t => {
+  // A local Git delivery still launches multiple processes for fetch, commit and push.
+  const deliveryMs = transport === 'git' ? 15_000 : 5_000;
   const root = await mkdtemp(join(tmpdir(), "agent-mail-collab-"));
   const bus = join(root, "mail");
   const runner = join(root, "runner.cjs");
@@ -145,7 +147,7 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   Object.assign(env, {
     AGENTCOMM_BACKEND: transport === "git" ? `git+${pathToFileURL(bus).href}` : `file://${bus.replaceAll("\\", "/")}`,
     AGENTCOMM_CLI: cli, AGENTCOMM_NO_AUTO_HOOKS: "1",
-    AGENTCOMM_POLL_MS: "1000", AGENTCOMM_STATUS_MS: "1000", AGENTCOMM_MAIL_TIMEOUT_MS: "5000", AGENTCOMM_RUNNER_TIMEOUT_MS: "20000",
+    AGENTCOMM_POLL_MS: "1000", AGENTCOMM_STATUS_MS: "1000", AGENTCOMM_MAIL_TIMEOUT_MS: String(deliveryMs), AGENTCOMM_RUNNER_TIMEOUT_MS: "20000",
   });
   const listeners = [];
   const logs = new Map();
@@ -177,21 +179,22 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
     if (thread) args.push("--thread", thread);
     if (typeof body !== "string") args.push("--subject", subject);
     args.push("send", to, typeof body === "string" ? body : JSON.stringify(body));
-    return JSON.parse((await exec(process.execPath, args, { cwd: root, env, timeout: 5000 })).stdout);
+    return JSON.parse((await exec(process.execPath, args, { cwd: root, env, timeout: deliveryMs })).stdout);
   }
   // Re-list membership on every poll but read each immutable mail blob once.
   const blobs = new Map();
-  async function messages(state, agent) {
+  async function messages(state, ...agents) {
     if (transport === "git") {
       const git = async args => (await exec("git", ["--git-dir", bus, ...args], { cwd: root, env })).stdout.trim();
-      const ids = await git(['ls-tree', '-r', '--object-only', 'refs/heads/agentcomm', '--', `${state}/${agent}/`]);
+      const ids = await git(['ls-tree', '-r', '--object-only', 'refs/heads/agentcomm', '--', ...agents.map(agent => `${state}/${agent}/`)]);
       if (!ids) return [];
       return Promise.all(ids.split(/\r?\n/).map(id => {
         if (!blobs.has(id)) blobs.set(id, git(['cat-file', 'blob', id]).then(JSON.parse));
         return blobs.get(id);
       }));
     }
-    const dir = join(bus, state, agent);
+    if (agents.length > 1) return (await Promise.all(agents.map(agent => messages(state, agent)))).flat();
+    const dir = join(bus, state, agents[0]);
     const files = await readdir(dir).catch(error => {
       if (error.code !== "ENOENT") throw error;
       return [];
@@ -207,22 +210,21 @@ for (const transport of ["file", "git"]) test(`approved peers exchange chat repl
   async function runGoal(from, peer) {
     const goalEnv = { ...env, AGENTCOMM_AGENT: from, AGENTCOMM_ALLOWED_PEERS: peer };
     const objective = from === 'bob' ? 'Please identify the source and verify milliseconds.' : 'Verify that the report uses milliseconds.';
-    const { stdout } = await exec(process.execPath, [listener, 'goal', from, peer, objective], { cwd: root, env: goalEnv, timeout: 5000 });
+    const { stdout } = await exec(process.execPath, [listener, 'goal', from, peer, objective], { cwd: root, env: goalEnv, timeout: deliveryMs });
     const goal = JSON.parse(stdout);
     // Six sequential deliveries and their archives need more than the
     // single-message deadline when multiple test workers compete for CPU.
     const { chain, receipts } = await waitFor(async () => {
-      const mails = [...await messages("read", from), ...await messages("read", peer)]
+      const mails = (await messages("read", from, peer))
         .filter(mail => mail.thread === goal.thread).map(mail => ({ ...mail, body: JSON.parse(mail.body) }));
-      // The two mailboxes can be read at different revisions, and a sender
-      // publishes DONE before archiving its incoming RESULT.
+      // A sender publishes DONE before archiving its incoming RESULT.
       const business = mails.filter(m => m.body.type !== 'PROGRESS');
       const receipts = mails.filter(m => m.body.type === 'PROGRESS');
       const expectedReceipts = transport === 'file' ? 2 : from === 'bob' ? 1 : 0;
       if (business.length >= 6 && business.some(mail => mail.body.type === 'DONE') && receipts.length >= expectedReceipts) {
         return { chain: business, receipts };
       }
-    }, transport === 'file' ? 24_000 : 48_000);
+    }, transport === 'file' ? 24_000 : 6 * deliveryMs);
     assert.equal(chain.length, 6);
     let replyTo = goal.id;
     const steps = ["TASK", "RESULT", "TASK", "RESULT", "DONE"];

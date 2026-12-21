@@ -1,6 +1,18 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { refCheck } from './git-refs.mjs';
 
+// The repository that distributes Pilot used to double as a public trial
+// mailbox. Neither a branch name nor a previously saved consent makes it private.
+export function rejectToolMailbox(backend) {
+  if (!backend?.startsWith('git+')) return;
+  const url = new URL(backend.slice(4));
+  if (!['github.com', 'www.github.com', 'ssh.github.com'].includes(url.hostname.toLowerCase().replace(/\.$/, ''))) return;
+  const path = decodeURIComponent(url.pathname);
+  if (/^\/+emtemf\/+agent-mail-pilot(?:\.git)?\/*$/i.test(path)) {
+    throw new Error('The public Pilot repository is not a mailbox. Use a separate private Git repository and pair in a new space.');
+  }
+}
+
 // Only retry read failures. A dropped connection during push can mean
 // the remote already accepted the message, so never replay a submission.
 export async function retryGitFetch(read) {

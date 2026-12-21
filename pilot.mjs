@@ -3,8 +3,8 @@ import { checkDirectory, checkSpace, discover, load, select } from './pilot-spac
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { gitHint } from './git-network.mjs';
-import { configureProjects, doctor, init, profileEnv, saveProfile, validateCodexModel, validateProjects } from './pilot-setup.mjs';
+import { gitHint, rejectToolMailbox } from './git-network.mjs';
+import { configureProjects, doctor, init, profileEnv, saveProfile, selectCli, validateCodexModel, validateProjects } from './pilot-setup.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const usage = `node pilot.mjs <command> [--space NAME | --home <private profile directory>]
@@ -32,7 +32,7 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
                  model --codex-model MODEL | model --off (restore Codex CLI default)
   Maintenance: init (configure only), doctor [--model], test, start, stop, restart,
                autostart [--off], instructions [--off], update
-Use one profile per mailbox. Public buses retain messages. Peer probes use no model. Doctor --model and delegated work cost tokens.`;
+Use a separate private Git mailbox, not the public Pilot repo. Peer probes use no model. Doctor --model and delegated work cost tokens.`;
 
 function parse(argv) {
   const opts = Object.create(null), args = [];
@@ -207,6 +207,7 @@ async function main() {
   for (const key of Object.keys(opts)) {
     if (!['space','home'].includes(key) && !(allowed[action] || []).includes(key)) throw new Error(`Unknown option for ${action}: ${key}`);
   }
+  if (opts.backend) rejectToolMailbox(opts.backend);
   if (action === 'inspect') return console.log(JSON.stringify((await import('./identity.mjs')).inspectInvite(opts.invite), null, 2));
   if (['join','init'].includes(action) && opts.access && !opts.invite) throw new Error('--access requires --invite');
   if (action === 'dashboard' && opts.backend && !opts.routes) throw new Error('dashboard --backend requires --routes PATH.');
@@ -264,14 +265,7 @@ async function dispatch(action, opts, args, {home, name}) {
     if (config.confirmedBackend && config.confirmedBackend !== config.backend) {
       throw new Error('Backend changed. Use a new profile instead of redirecting existing history.');
     }
-    if (!config.confirmedBackend && /^git\+https:\/\/github\.com\/Emtemf\/agent-mail-pilot(?:\.git)?\/?(?:\?|$)/i.test(config.backend)) {
-      if (action !== 'join' || opts.backend !== config.backend) {
-        throw new Error('Legacy public mailbox. For public test data only, confirm with join --backend ' + config.backend);
-      }
-      checkRejoin(config, opts);
-      config.confirmedBackend = config.backend;
-      await saveProfile(home, config);
-    }
+    rejectToolMailbox(config.backend);
   }
   const ctx = {root,home,name,config,opts,args,env,action};
   if (action === 'init' || action === 'join') {
@@ -306,6 +300,14 @@ async function dispatch(action, opts, args, {home, name}) {
     }
     return;
   }
+  if (action === 'test') {
+    // Tests use their own mailboxes and per-case deadlines, never this profile’s bus.
+    const isolated = environment();
+    isolated.AGENTCOMM_CLI = await selectCli({root, home, env: isolated, opts: {cli: config?.cli}});
+    execFileSync(process.execPath, ['--test', '--test-timeout=240000', 'mail-listener.test.mjs', 'recovery.test.mjs'],
+      { cwd: root, env: isolated, stdio: 'inherit' });
+    return console.log('Local file and Git collaboration passed (fixture runners, no remote messages or model calls).');
+  }
   if (!config) throw new Error(`Run join first. No configuration in ${home}`);
   if (['identity','trust','invite','access','budget'].includes(action)) {
     if (action !== 'identity' && !(action === 'invite' && config.identity) && (action !== 'budget' || opts.hourly || opts.perPeer || opts.off)) {
@@ -317,10 +319,6 @@ async function dispatch(action, opts, args, {home, name}) {
   if (action === 'review') return (await import('./parallel.mjs')).review(ctx);
   if (['intent','related','decide'].includes(action)) return (await import('./knowledge.mjs')).knowledge(ctx);
   if (action === 'doctor') return doctor(ctx);
-  if (action === 'test') {
-    execFileSync(process.execPath,['--test','mail-listener.test.mjs','recovery.test.mjs'],{cwd:root,env,stdio:'inherit',timeout:240000});
-    return console.log('Local file and Git collaboration passed (fixture runners, no remote messages or model calls).');
-  }
   if (action === 'instructions') return instructions(ctx);
   if (action === 'publish') return (await import('./pilot-mail.mjs')).mail({...ctx,action:'capability',args:['publish']});
   if (action === 'dashboard') return (await import('./dashboard.mjs')).startDashboard({ open: opts.open, check: opts.check, profile: { home, name, config } });

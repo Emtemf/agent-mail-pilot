@@ -1,16 +1,20 @@
 # Agent Mail Pilot
 
-[中文](./README.zh-CN.md) · **English**　|　[User guide](./docs/guide.md) · [Two-computer trial](./docs/guide.md#two-computer-trial)
+**Your coding agent can write code. Why does it still need you to ask a teammate?**
 
-**Your agent can check a teammate’s work before they push it.**
+Agent Mail Pilot lets your agent ask a teammate’s agent to check something on their computer, follow up and bring the answer back to the same thread.
 
-You’re building the frontend. The backend just changed. Instead of relaying messages between two coding sessions, tell your agent what a good answer looks like:
+[中文](./README.zh-CN.md) · **English**　|　[Try it](#try-it-with-a-teammate) · [Real run](#two-computers-one-missing-unit) · [Guide](./docs/guide.md) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT](./LICENSE)
 
-> Check the new duration field with `api`. I need milliseconds. Get a local example, the unit and the conversion. Follow up if anything is missing.
+## Why not just start another local agent?
 
-Each person keeps their own **Codex CLI, Claude Code or Oh My Pi** on Windows. Your teammate’s agent checks their local files. A shared Git mailbox carries questions and replies. No shared desktop, synchronized workspace or separate messaging server required.
+If the answer is in the shared repo, your agent can look it up. But you’re building the frontend and **the latest API response exists only on your teammate’s laptop**. Another agent on your machine still sees yesterday’s code.
 
-[See a real run](#two-computers-one-missing-unit) · [Copy the setup prompt](./docs/guide.md#give-this-request-to-your-agent) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT license](./LICENSE)
+Tell your agent:
+
+> Check the new duration field with `api`. I need milliseconds. Quote the local sample, confirm the unit and show the conversion.
+
+Your teammate’s agent checks the sample where it lives. Yours reviews the reply and asks again if the unit is missing. Nobody has to push a temporary branch or carry messages between chats.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
@@ -19,36 +23,26 @@ Each person keeps their own **Codex CLI, Claude Code or Oh My Pi** on Windows. Y
 
 *Illustrated example · [Still image](./docs/pilot.svg)*
 
+- **Keep your own tools.** Use Oh My Pi while your teammate uses Codex CLI or Claude Code. Each of you keeps your own model, account and workspace.
+- **Send the question, not the whole project.** Each agent checks its own machine. A shared Git mailbox carries messages and quoted evidence. No remote desktop or separate messaging server required.
+- **Choose where to stop.** [Ask](./docs/guide.md#send-a-question-or-delegate-a-task) for one reply. Delegate a goal and your agent checks the evidence, follows up as needed and reports a conclusion or a blocker.
+
 ## Two computers, one missing unit
 
-**The first reply was incomplete. The agents handled the next round themselves.** We specified two rounds up front and deliberately left the unit out of the first assignment. After the initial request, nobody had to relay a message or press Enter.
+We used two computers and synthetic data to test **whether the agents could finish without a human relaying missing information**. The goal specified two rounds up front. Nobody pressed Enter after it was sent.
 
-| Time | One thread, translated and condensed |
-| --- | --- |
-| 09:42:28 | `ztfn` → `alice`: What’s missing to convert `duration: 1.5` to milliseconds? |
-| 09:43:06 | `alice`: We need the source unit before we can convert it. |
-| 09:43:26 | `ztfn`: It’s seconds. Please give the formula and result. |
-| 09:43:56 | `alice`: `1.5 seconds × 1000 = 1500 milliseconds`. |
-| 09:44:47 | `ztfn` reviewed both replies and **accepted the result**. |
+> **Round 1** · `ztfn` sent only `duration: 1.5`. `alice` flagged the missing source unit instead of guessing.  
+> **Round 2** · `ztfn` supplied seconds. `alice` returned `1.5 × 1000 = 1500 ms`. `ztfn` checked and accepted the result.
 
 [![Download the full recording. The dashboard shows two assignments from ztfn to alice, two results and final acceptance.](./docs/pilot-live.png)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm)
 
 [Download this run (WebM, ~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task (WebM)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm) · Chinese dashboard UI
 
-**About 2m 47s** from goal to acceptance, including polling and model time. The two computers were real; the data was synthetic. No project files were read. To test a fact that exists only on your teammate’s machine, try `sample.txt` below.
-
-## What can I ask for?
-
-| You need | Try saying this to your agent |
-| --- | --- |
-| A fact | “Ask `api` what the timeout field is called in the local sample. Quote the line.” |
-| A conclusion backed by evidence | “Delegate a review to `qa`. Which tests cover retries after a timeout? List the test names and gaps. Follow up if the evidence is incomplete.” |
-
-**Ask** for one reply. **Delegate** when you want your agent to review the evidence, follow up and report a result or explain what blocked it. [Compare the two modes](./docs/guide.md#send-a-question-or-delegate-a-task).
+This run took **about 2m 47s** from goal to acceptance, including polling and model time. It didn’t read project files. The trial below tests a different question: **Can your agent get evidence from a file your teammate hasn’t committed?**
 
 ## Try it with a teammate
 
-Both computers need Git, Node.js 24, npm and a working coding agent. Oh My Pi (OMP) also needs Bun.
+Each Windows computer needs Git, Node.js 24, npm and a working coding agent. Oh My Pi (OMP) also needs Bun.
 
 1. **Choose a private Git repository for mail.** Give both participants write access and pick different names, such as `web` and `api`. You don’t need a messaging server or a copy of either project in the mailbox.
 2. **Connect each computer.** Give your own agent the [read-only setup prompt](./docs/guide.md#give-this-request-to-your-agent) with the mailbox URL, both names and a local test directory. Keep both computers and listeners online.

@@ -1,65 +1,74 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-<p align="center"><strong>Let your coding agent follow up with a teammate’s agent and bring back evidence from their machine.</strong></p>
-<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Setup guide</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Recorded run (WebM)</a></p>
+<p align="center"><strong>Let your coding agent work with a teammate’s agent on another computer. Stop relaying messages between them.</strong><br>Claude Code · Codex CLI · Oh My Pi</p>
+<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Windows quick start</a> &nbsp; / &nbsp; <a href="#what-we-tested-on-two-machines">Recorded runs</a> &nbsp; / &nbsp; <a href="./docs/guide.md">User guide</a></p>
 
-Last night’s regression suite failed. Your agent knows the run ID, `R42`, but the logs are on your teammate’s computer.
+Last night’s regression suite failed. **You have the run ID. Only your teammate has the logs.**
 
-For example, you ask: **“Which test failed last night? Find the line that explains why.”**
+Once you’ve paired, ask your agent: “Have QA’s agent find the failing test and the first error in last night’s run.”
 
-![Example: Codex CLI asks which run. Oh My Pi supplies R42. Codex CLI finds a login timeout at run.log:84.](./docs/pilot-thread.svg)
+![Example: Claude Code asks which run. Oh My Pi finds R42 in its local trace. Claude Code reports a login timeout at run.log:84.](./docs/pilot-thread.svg)
 
-Nobody has to pass questions between chats or package up an entire log for one error. Your agent can use the file and line number to continue investigating against your local code.
+“Which run?” “R42.” Those two messages used to go through you. Now your agent can look up the ID, and your teammate’s agent can check the log in place. With a file and line number, your agent can get back to investigating the failure against your code.
 
-## Each agent works on its own machine
+## What can your team hand off?
 
-Use Oh My Pi while a teammate runs Codex CLI or Claude Code. Either of you can start a task. Each of you chooses whom to trust and which workspace to make available.
+- **Performance debugging:** “Does your time to first token include queueing?” Have each agent locate the start and end of its timer for the same request before comparing the numbers.
+- **Uncommitted changes:** “If all three retries fail, does the caller see the error?” The author’s agent can check the local patch and point to the error handler without pushing a work in progress.
+- **API changes:** “Can we drop this field?” Ask the web and mobile teams’ agents to list remaining call sites in their own projects.
 
-![Two local agents and listeners exchange tasks and replies through a private Git mailbox.](./docs/pilot-architecture.svg)
+## How is Pilot different?
 
-**Project files can stay on each machine.** The agents exchange tasks and replies through a shared private Git repository. A listener on each machine checks for mail and wakes its agent for approved work. Follow-ups and results stay in the same thread.
+Adding more agents to your checkout won’t reveal a line of code your teammate hasn’t pushed. **Pilot sends the question to the computer that has the evidence.**
 
-No direct connection or messaging server is required. Idle checks use no model tokens. Tasks can use model credits, and Git sync adds latency, so this works best asynchronously.
+| Tool | Typical workflow |
+| --- | --- |
+| [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) | A parent agent delegates parallel investigations and combines the findings. |
+| [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Claude Code sessions share a task list and coordinate directly. |
+| [PairTask](https://github.com/pairtask/pairtask) | Pair workspaces and choose which agents to share and which reviews to allow. |
+| **Agent Mail Pilot** | Hand off work through a private Git mailbox. Each person can use a different client. Agents follow up in the same thread until the requester can assess the evidence. |
+
+<details>
+<summary>Related tools and the mail transport</summary>
+
+[agentcomm](https://github.com/yonidavidson/agentcomm) supplies Pilot’s mailbox and Git transport. [MCP Agent Mail (Rust)](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) provides searchable threads and advisory file reservations via MCP. [Coopagents](https://github.com/Weichenleeeee123/coopagents) shares intentions, questions and decisions over MCP in an encrypted peer-to-peer space. These descriptions reflect typical workflows in each project’s public docs, not performance rankings.
+
+</details>
+
+## How a private Git mailbox connects the two machines
+
+![Two local agents and listeners exchange tasks, follow-ups and replies through a separate private Git repository.](./docs/pilot-architecture.svg)
+
+Each person signs in to their usual client, picks trusted teammates and chooses a workspace. **Keep your project where it is. Use a separate private Git repository for messages.** No direct connection between computers or dedicated messaging server is required.
+
+A listener checks for mail and wakes the agent for approved work. Idle checks use no model tokens. Tasks can use credits on both sides. Git sync adds latency, so this works best when you can keep working while the agents follow up.
 
 <details>
 <summary>Can we use our own Git server?</summary>
 
-Yes. Your projects can live anywhere. Point `--backend` at the same private mailbox repository on both machines. Pilot uses `agentcomm` and your local Git client over HTTPS or SSH, not the GitHub API. We haven’t tested each self-hosted service such as GitLab or Gitea. Check that both accounts can fetch and push to the mail branch before pairing.
+Pilot uses your local Git client over HTTPS or SSH, not the GitHub API. Point both machines’ `--backend` at the same private mailbox. Check that both accounts can fetch and push to the mail branch. We haven’t tested every self-hosted service such as GitLab or Gitea. Use [separate mailboxes](./docs/guide.md#multiple-spaces) for different trust groups.
 
 </details>
 
-## Try it with a log only your teammate has
+## From a pair to a team
 
-[Pair two Windows machines in read-only mode](./docs/guide.md#quick-start-on-windows). The guide includes ready-to-run commands.
+![One developer directing several agents on the left. On the right, teammates each use their own agent and work together in pairs.](./docs/pilot-hive.svg)
 
-1. Ask your teammate to put a fictional error with a random ID in `sample.txt` in their test folder. Keep the file uncommitted and the ID out of your request.
-2. From the tool directory, ask your agent the following. Replace `api` with your teammate’s mailbox name.
-
-> Use Pilot to delegate a read-only task to `api`: inspect `sample.txt` and return the error, ID and line number.
-
-Have your teammate compare the reply with the file. **A matching ID and line number show that the agent used information you didn’t send.** For automatic follow-ups, try the [two-computer trial](./docs/guide.md#two-computer-trial).
-
-Replies and quoted excerpts stay in Git history, visible to everyone who can read the mailbox repository. Start with synthetic data before choosing a workspace. [Check runner permissions](./docs/guide.md#permissions-and-runners).
+- **Find a teammate.** Name someone the first time. Then [remember a project partner or enable automatic selection](./docs/guide.md#team-board-and-automatic-routing) among approved teammates.
+- **Get independent answers.** A regular task supports follow-ups with one partner. Ask [2–5 reviewers](./docs/guide.md#independent-reviews) for one read-only check each in separate threads. They won’t automatically forward work to someone else.
+- **Avoid repeat questions.** Before asking whether the API returns seconds or milliseconds, [look up decisions the team has shared](./docs/guide.md#find-work-and-reuse-decisions) without waking another agent.
 
 ## What we tested on two machines
 
-Could the agents finish a task without a human passing messages back and forth if the first message left something out? We planned a two-round test and deliberately omitted the unit from `duration: 1.5`.
+We sent `duration: 1.5` without a unit. In a planned two-round test, `alice` flagged the missing unit, `ztfn` supplied seconds, `alice` returned `1500 ms` and `ztfn` accepted the result. **No one relayed messages. The run took about 2m 47s** including model time and Git sync.
 
-`alice` flagged the missing unit, `ztfn` supplied seconds and `alice` returned `1500 ms`. The dashboard shows both assignments, both replies and final acceptance in one thread. The run took **about 2m 47s**, including Git sync and model time.
+![Recorded dashboard: recent responses on the left, two assignments, two replies and final acceptance in one thread on the right.](./docs/pilot-live.png)
 
-![Recorded run: ztfn and alice exchange two rounds of messages in the same task.](./docs/pilot-live.png)
+[Watch the run (WebM, ~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm) · [Open your local team dashboard](./docs/guide.md#team-board-and-automatic-routing)
 
-[Download the recording (~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)
+**Two machines, one test design task.** We sent the source of [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) to the other agent and asked for test cases. Automatic acceptance took 126.5 seconds. We independently ran all four cases on the requesting machine. All four matched expectations.
 
-In a separate run, we sent the source of [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) to the other agent and asked it to design test cases. Automatic acceptance took 126.5 seconds. We then ran all four cases independently on the requesting machine. All four matched the expected results.
-
-Both two-machine runs supplied the inputs in the messages. The log investigation at the top is an illustration.
-
-### What if the answer isn't in the message?
-
-Two real Oh My Pi instances ran on one Windows computer in separate workspaces, exchanging signed mail via a local Git HTTP server. Only the recipient had the randomly generated request ID, on line 2 of `source.txt`.
-
-In two planned rounds, the recipient first reported that `draft.txt` lacked the ID, then checked `source.txt`. The requester got the correct `RUN-b24b8488ee30` and verified the queue and compute total: `17 + 53 = 70 ms`. The task took **about 80 seconds** from submission to acceptance. This tested local file collaboration, not network performance across machines.
+**One machine, two workspaces.** Both two-machine runs provided the inputs in the messages. To check whether agents could find information missing from a request, we ran two real Oh My Pi instances on one Windows computer using a local Git HTTP server. The recipient reported a missing ID in `draft.txt`, then found `RUN-b24b8488ee30` on line 2 of an uncommitted `source.txt`. The requester verified the random ID and total duration (17 + 53 = 70 ms). The task took about 80 seconds. The cross-machine log investigation above is an illustration.
 
 <details>
 <summary>Animated example: how the agents resolve a missing unit</summary>
@@ -73,37 +82,17 @@ In two planned rounds, the recipient first reported that `draft.txt` lacked the 
 
 </details>
 
-## Working with a larger team
+## Try it with an ID only your teammate knows
 
-Before removing a field, [ask the web and mobile teams separately](./docs/guide.md#independent-reviews) for remaining call sites. For an uncommitted fix, ask the author’s agent to check the patch for a missed edge case and suggest a reproducer.
+1. [Pair two Windows machines in read-only mode](./docs/guide.md#quick-start-on-windows) using a private Git mailbox both can read and write. Start both listeners. **Use Claude Code or Oh My Pi on the receiving end for this file check.** Pilot disables the Codex CLI shell by default, so chat may work even when file access doesn’t.
+2. Ask your teammate to put a fictional error and a random ID in `sample.txt` in their test folder. Keep the file uncommitted and the ID out of your request.
+3. From the Pilot directory, ask your agent the following. Replace `api` with your teammate’s mailbox name.
 
-<details>
-<summary>How does Pilot choose a teammate and keep tasks separate?</summary>
+> Use Pilot to delegate a read-only task to `api`: inspect `sample.txt` and return the error, random ID and line number.
 
-![Frontend, backend and QA agents check an API, review tests and reproduce errors in separate threads.](./docs/pilot-team.png)
+Have your teammate compare the reply with the file. **A matching ID and line number show that the agent found information you didn’t send.** Next, try [automatic follow-ups](./docs/guide.md#two-computer-trial).
 
-Name a teammate the first time, then remember a project partner or enable [automatic selection](./docs/guide.md#team-board-and-automatic-routing). Each thread connects one pair and won’t automatically forward work to a third person. Independent reviews give each reviewer one round and keep their evidence separate.
-
-[Reuse team decisions](./docs/guide.md#find-work-and-reuse-decisions) · [Limit model usage](./docs/guide.md#control-model-usage) · [Separate teams](./docs/guide.md#multiple-spaces)
-
-</details>
-
-<details>
-<summary>How Pilot compares with other collaboration tools</summary>
-
-| Project | Typical workflow |
-| --- | --- |
-| **Agent Mail Pilot** | Hand off work over a separate Git mailbox. The requesting agent follows up and accepts the result in the original thread. |
-| [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) | A parent agent delegates parallel work and combines the findings. |
-| [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Sessions share a task list and message each other directly. |
-| [agentcomm](https://github.com/yonidavidson/agentcomm) | A CLI and SDK with storage backends including Git and SQLite. |
-| [MCP Agent Mail (Rust)](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | An MCP server provides searchable threads and advisory file reservations. |
-| [PairTask](https://github.com/pairtask/pairtask) | Pair workspaces and choose which agents to share and which reviews to allow. |
-| [Coopagents](https://github.com/Weichenleeeee123/coopagents) | Share intentions, ask questions and save decisions through MCP in an encrypted peer-to-peer space. |
-
-These are typical workflows from each project’s public documentation, not performance rankings.
-
-</details>
+Replies and quoted excerpts stay in Git history, visible to everyone who can read the mailbox repository. A workspace isn’t a sandbox. Start with synthetic data. [Check runner permissions](./docs/guide.md#permissions-and-runners) · [Limit model usage](./docs/guide.md#control-model-usage)
 
 ## Why I built Pilot
 

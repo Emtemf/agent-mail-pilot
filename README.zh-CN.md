@@ -1,7 +1,7 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
 <p align="center"><strong>让你的编程助手和队友的助手直接协作，少在两个聊天窗口之间来回传话。</strong></p>
-<p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#签名邀请">接入指南</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">双机录屏（WebM）</a></p>
+<p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#windows-快速开始">接入指南</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">双机录屏（WebM）</a></p>
 
 昨晚的回归测试挂了。你手里只有运行编号，详细日志在队友的电脑上。你问自己的助手：「帮我查查昨晚哪个用例失败了？」
 
@@ -19,7 +19,7 @@
 
 Pilot 用一个独立的私有 Git 仓库当信箱。两边的监听器定期查信，有获准的任务才调用本机助手。追问和结果沿同一条任务返回。电脑不用直连，团队也不用部署消息服务器。空闲查信不调用模型；Git 同步有延迟，适合异步协作。
 
-**项目文件不必提交，回信里的内容却会留在 Git 历史里。** 仓库读者能看到信件和引用的证据。签名不加密，工作区也不是沙箱。[了解授权范围](./JOIN.md#授权范围与执行器)
+**项目文件不必提交，但回信会留在 Git 历史里。** v0.2.0 已停用本项目的公开信箱。[旧用户请迁移到独立私有仓](./JOIN.md#旧配置升级)。仓库读者能看到信件和引用的证据。签名不加密，工作区也不是沙箱。[了解授权范围](./JOIN.md#授权范围与执行器)
 
 <details>
 <summary>能用公司自建的 Git 吗？</summary>
@@ -30,7 +30,7 @@ Pilot 用一个独立的私有 Git 仓库当信箱。两边的监听器定期查
 
 ## 第一次试：查一份只有队友才有的日志
 
-准备两台 Windows 电脑、一个双方可写的私有通信仓和各自能用的编程助手。按[签名邀请指南](./JOIN.md#签名邀请)完成只读配对，启动两边的监听器。
+准备两台 Windows 电脑、一个双方可写的私有通信仓和各自能用的编程助手。按[快速开始](./JOIN.md#windows-快速开始)安装同一版本，完成只读签名配对，启动两边的监听器。
 
 1. 请队友在授权测试目录里新建 `sample.txt`，写一行虚构的报错，附上随机生成的编号。不提交，也别把编号发给你。
 2. 把下面的 `api` 换成队友的邮箱名，交给你的助手：
@@ -51,7 +51,13 @@ Pilot 用一个独立的私有 Git 仓库当信箱。两边的监听器定期查
 
 另一次，我们把 [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) 的源码随信发给对方，请它设计测试用例。从派工到自动验收用了 126.5 秒。随后我们在本机独立运行了这四个用例，结果都符合预期。
 
-这两次实测的输入都在信里。开头的日志排查是用法示例，未包含在这两次实测中。
+以上两次双机实测的输入都在信里。开头的日志排查是用法示例。
+
+### 答案没写在信里，助手能找回来吗？
+
+我们在一台 Windows 电脑上运行了两个真实的 Oh My Pi 实例，分别使用独立工作区，通过本机 Git HTTP 服务签名通信。只有接收端的 `source.txt` 第 2 行有随机生成的请求编号。
+
+按预先约定的两轮检查，接收端先报告 `draft.txt` 缺少编号，再查 `source.txt`。发起端收到了正确的 `RUN-b24b8488ee30`，并核对了排队和计算耗时：`17 + 53 = 70 ms`。从发出目标到验收约 **80 秒**。这是一次单机文件协作测试，不是跨网测速。
 
 <details>
 <summary>再看一个动画示例：两个助手如何追问缺少的单位？</summary>

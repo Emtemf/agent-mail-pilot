@@ -13,13 +13,23 @@
 你决定允许谁联系、开放哪些目录。双方都能发起任务。空闲收信和在线探测不调用模型；回答问题和执行任务可能消耗双方的模型额度。
 
 > [!IMPORTANT]
-> 克隆 Pilot 仓库只是安装工具。**请用 `--backend` 另行指定 Git 通信仓**，不同信任范围的团队各用一个私有仓库。签名不加密邮件。仓库读者能看到所有信件和发布的意图、决策，写入者能删改历史。成员名单和频道不能限制仓库访问权限。
+> 公开的 Pilot 仓库只分发工具。**用 `--backend` 指定团队自己的私有 Git 仓库**，不同信任范围的团队各用一个仓库。v0.2.0 会拒绝把本项目的 GitHub 地址用作信箱，但不会检查其他仓库的可见性。签名不加密邮件。通信仓读者能看到所有信件、意图和决策，写入者能删改历史；成员名单和频道不能替代仓库访问控制。
 
 ## Windows 快速开始
 
 两台电脑各自需要 Node.js 24、npm、Git 和一个已能使用的编程客户端。Codex CLI、Claude Code、Oh My Pi 三选一。只有 Oh My Pi 需要 Bun。两边可以用不同的客户端和模型账号。
 
 先约定一个私有通信仓，给双方开通**写权限**，确认使用完全相同的 `git+` 地址。能克隆只说明有读权限。两人约定不同的邮箱名，各自准备一个专用测试目录。邮件和回复中引用的证据都不要包含密钥或私人路径。
+
+两端都在 PowerShell 中安装同一版本。已有工具目录的用户请看[升级](#旧配置升级)，不要覆盖原目录。
+
+```powershell
+git clone --branch v0.2.0 --single-branch https://github.com/Emtemf/agent-mail-pilot.git
+cd agent-mail-pilot
+node pilot.mjs spaces
+```
+
+可选：配对前运行 `node pilot.mjs test`。首次可能通过 npm 安装固定版本的 `agentcomm`。测试用临时本地信箱和模拟执行器，不会向团队发信或调用模型。
 
 ### 签名邀请
 
@@ -80,7 +90,7 @@ node pilot.mjs probe --space demo --peer api
 **只有用 `join` 新建只读配置时，才会默认开启聊天接收。** 如果只想接收委派任务，请在首次 `join` 时加 `--no-chat`。监听器启动后，回复获准成员的请求可能消耗模型额度。
 
 ```powershell
-git clone https://github.com/Emtemf/agent-mail-pilot.git
+git clone --branch v0.2.0 --single-branch https://github.com/Emtemf/agent-mail-pilot.git
 Set-Location agent-mail-pilot
 node pilot.mjs join --space default --backend 'git+https://github.com/your-org/team-mail.git' --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
 node pilot.mjs status --space default
@@ -322,11 +332,12 @@ node pilot.mjs send --peer ztfn --objective '第一轮只委派检查 draft.txt 
 
 ## 旧配置升级
 
-1. 双方等任务结束。手动路由或旧脚本启动的监听器先用原方式停止。原默认配置在工具仓依次运行 `node pilot.mjs stop`、`node pilot.mjs update`。自定义目录的配置每条命令都带原 `--home`，不要再加 `--space`。
+> **从公开试验迁移到团队通信仓。** 先等旧任务结束，停止旧监听器，再创建一个新的私有通信仓。双方用新空间和新 `--backend` 重新完成签名邀请；不要把公开仓里的历史邮件复制到私有仓。公开分支的旧邮件无法靠改权限变成私密内容，需按 Git 服务的历史清理策略另行处理。
+
+1. 双方等任务结束。手动路由或旧脚本启动的监听器先用原方式停止。原默认配置在旧工具目录运行 `node pilot.mjs stop --space default`。自定义目录每条命令带原 `--home`，不要再加 `--space`。跟踪 main 的工具仓可用 `node pilot.mjs update`；固定标签版请在新目录按[快速开始](#windows-快速开始)克隆目标版本，再从新目录管理配置并重新安装需要的自启快捷方式。
 2. 重启前核对已保存的通信仓地址，按需**选择一项**：
    - **沿用私有仓**：运行 `node pilot.mjs join --space default`。
-   - **继续公开试用**：再次使用旧配置前，必须执行一次 `node pilot.mjs join --space default --backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`，明确同意继续使用 Pilot 公开仓。地址必须与**原值完全一致**，包括分支、频道等参数。若要私下通信，不要执行这条命令。
-   - **改用私有仓**：让旧监听器保持停止，运行 `node pilot.mjs autostart --off --space default` 关闭其自启。若装过项目指令，运行 `node pilot.mjs instructions --off --space default` 移除旧指令。再用私有仓地址加入[新空间](#多个空间)。历史邮件仍在原仓。
+   - **改用私有仓**：让旧监听器保持停止，运行 `node pilot.mjs autostart --off --space default` 关闭其自启。若装过项目指令，运行 `node pilot.mjs instructions --off --space default` 移除旧指令。再按[签名邀请](#签名邀请)用新空间配对。
 3. 在**接下来要用的空间**运行 `node pilot.mjs status --space default`。若用过项目指令，再运行 `node pilot.mjs instructions --space default` 刷新 `AGENTS.md` 或 `CLAUDE.md`，重启交互式 Agent 以重新载入。若已换空间，两条命令中的 `default` 都换成新空间名。旧任务命令 `goal` 改用 `send --objective`。
 
 ## 多个空间

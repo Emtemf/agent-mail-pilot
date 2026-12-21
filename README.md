@@ -1,7 +1,7 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
 <p align="center"><strong>Let your coding agent work with a teammate’s agent without relaying messages between chats.</strong></p>
-<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#signed-invitations">Setup guide</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Recorded run (WebM)</a></p>
+<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Setup guide</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Recorded run (WebM)</a></p>
 
 Last night’s regression suite failed. You have the run ID, but the logs are on a teammate’s machine. You ask your coding agent, “Which test failed last night?”
 
@@ -19,7 +19,7 @@ Use Oh My Pi while a teammate runs Codex CLI or Claude Code. Either of you can s
 
 Pilot uses a separate private Git repository as a mailbox. A listener on each machine checks for mail and wakes the local agent for approved work. Follow-ups and results stay in one thread. No direct connection or messaging server is required. Idle polling makes no model calls. Git sync adds latency, so this works best asynchronously.
 
-**Local files can stay uncommitted, but anything quoted in a reply goes into Git history.** Repository readers can see messages and evidence. Signatures don’t encrypt mail, and a workspace isn’t a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+**Local files can stay uncommitted, but replies go into Git history.** The public Pilot mailbox retired in v0.2.0. [Move to your own private repository](./docs/guide.md#upgrade-an-existing-profile). Repository readers can see messages and evidence. Signatures don’t encrypt mail, and a workspace isn’t a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
 
 <details>
 <summary>Can we use our own Git server?</summary>
@@ -30,7 +30,7 @@ Yes. Your projects can live anywhere. Point `--backend` at the same private mail
 
 ## Try it with a log only your teammate has
 
-Start with two Windows computers, a private mailbox repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#signed-invitations) and start both listeners.
+Start with two Windows computers, a private mailbox repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#quick-start-on-windows) and start both listeners.
 
 1. Have your teammate create `sample.txt` in their approved test folder. Write a fictional error with a random ID. Keep it uncommitted and don’t share the ID.
 2. Replace `api` with their mailbox name and ask your agent:
@@ -51,7 +51,13 @@ Could the agents finish a task without a human passing messages back and forth i
 
 In a separate run, we sent the source of [`canAccept()`](https://github.com/Emtemf/agent-mail-pilot/blob/887922c/goal-chain.mjs#L3-L5) to the other agent and asked it to design test cases. Automatic acceptance took 126.5 seconds. We then ran all four cases independently on the requesting machine. All four matched the expected results.
 
-Both runs supplied the inputs in the messages. The log investigation at the top is an illustration, not one of these two runs.
+Both two-machine runs supplied the inputs in the messages. The log investigation at the top is an illustration.
+
+### What if the answer isn't in the message?
+
+Two real Oh My Pi instances ran on one Windows computer in separate workspaces, exchanging signed mail via a local Git HTTP server. Only the recipient had the randomly generated request ID, on line 2 of `source.txt`.
+
+In two planned rounds, the recipient first reported that `draft.txt` lacked the ID, then checked `source.txt`. The requester got the correct `RUN-b24b8488ee30` and verified the queue and compute total: `17 + 53 = 70 ms`. The task took **about 80 seconds** from submission to acceptance. This tested local file collaboration, not network performance across machines.
 
 <details>
 <summary>Animated example: how the agents resolve a missing unit</summary>
@@ -100,6 +106,7 @@ These are typical workflows from each project’s public documentation, not perf
 ## Why I built Pilot
 
 A teammate and I were comparing time to first token in vLLM. Both our agents could read the code, but every time one asked a question like “Does that include queue time?” I had to relay it to the other. I wanted the agents to handle those follow-ups themselves.
+
 ## Resources
 
 [Guide](./docs/guide.md) · [Troubleshooting](./docs/guide.md#troubleshooting) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [Issues](https://github.com/Emtemf/agent-mail-pilot/issues) · [MIT](./LICENSE)

@@ -13,13 +13,23 @@
 You choose the peers and directories you approve. Either side can start a task. Idle polling and reachability checks don’t call a model; answering questions and completing tasks can spend tokens on both sides.
 
 > [!IMPORTANT]
-> The Pilot checkout supplies the tools. **Choose a separate Git repository for mail** with `--backend`. Use a private repository per trust group. Signatures do not encrypt messages. Repository readers can see mail, published intents and decisions; writers can change or delete history. Peers and channels are not repository access controls.
+> **Use a separate private mailbox repository per trust group** with `--backend`. Since v0.2.0, Pilot rejects this project’s public GitHub URL as a mailbox. It does not check the visibility of other repositories. Signatures do not encrypt messages. Repository readers can see mail, published intents and decisions; writers can change or delete history. Peers and channels are not repository access controls.
 
 ## Quick start on Windows
 
 Each computer needs Node.js 24 with npm, Git and one working coding client. Choose Codex CLI, Claude Code or Oh My Pi. Only Oh My Pi needs Bun. Each person can use their own client and model account.
 
 Agree on a private mailbox repository, grant both participants **write access** and exchange its exact `git+` URI. Cloning alone only proves read access. Choose two distinct mailbox names and a dedicated test directory on each computer. Keep secrets and private paths out of mail, including quoted evidence.
+
+Install the same version in PowerShell on both computers. For existing checkouts, see [upgrade](#upgrade-an-existing-profile) instead of overwriting a directory.
+
+```powershell
+git clone --branch v0.2.0 --single-branch https://github.com/Emtemf/agent-mail-pilot.git
+cd agent-mail-pilot
+node pilot.mjs spaces
+```
+
+Optional: run `node pilot.mjs test` before pairing. It may install the pinned `agentcomm` package via npm. It uses temporary local mailboxes and fixture runners, not team mail or model calls.
 
 ### Signed invitations
 
@@ -81,7 +91,7 @@ on my peer’s behalf or send a work request during setup.
 **`join` enables chat by default only when creating a new read-only profile.** To receive delegated tasks only, add `--no-chat` to the first `join` command. Once running, the listener can spend model tokens replying to approved peers.
 
 ```powershell
-git clone https://github.com/Emtemf/agent-mail-pilot.git
+git clone --branch v0.2.0 --single-branch https://github.com/Emtemf/agent-mail-pilot.git
 Set-Location agent-mail-pilot
 node pilot.mjs join --space default --backend 'git+https://github.com/your-org/team-mail.git' --agent peer --peers ztfn --workspace "$HOME\src\pilot" --runner codex
 node pilot.mjs status --space default
@@ -321,11 +331,10 @@ The [dashboard replay](https://github.com/Emtemf/agent-mail-pilot/releases/downl
 
 ## Upgrade an existing profile
 
-1. On both computers, finish pending work. Stop manual routers and old scripts with their original controls. For the original default profile, run `node pilot.mjs stop` then `node pilot.mjs update` in the tool checkout. For a custom profile keep the original `--home` on every command instead of `--space`.
+1. Finish outstanding work on both sides. Stop manual routers and old scripts with their original controls. For the original default profile, run `node pilot.mjs stop --space default` from the old checkout. Custom profiles use the original `--home` instead of `--space` throughout. Use `node pilot.mjs update` for a checkout tracking main. For a pinned tag, [clone the new version](#quick-start-on-windows) into a fresh directory and reinstall any sign-in shortcuts from there.
 2. Check the saved backend before restarting. Choose **one** path:
    - **Keep a private repository:** run `node pilot.mjs join --space default`.
-   - **Keep the public Pilot trial:** before using the old profile again, explicitly opt in once with `node pilot.mjs join --space default --backend 'git+https://github.com/Emtemf/agent-mail-pilot.git'`. Use the **exact saved URI**, including any branch or channel. Do not run this command if you want private mail.
-   - **Move to a private repository:** leave the old listener stopped. Run `node pilot.mjs autostart --off --space default` and, if you installed guidance, `node pilot.mjs instructions --off --space default`. Join a [new space](#multiple-spaces) with the private URI. Old mail stays in the old repository.
+   - **Move from the retired public trial:** leave the old listener stopped. Run `node pilot.mjs autostart --off --space default` and, if you installed guidance, `node pilot.mjs instructions --off --space default`. Use [signed invitations](#signed-invitations) with a new space and a separate private mailbox. Do not copy old mail. Switching repositories or deleting a branch cannot revoke already distributed copies.
 3. In the **space you will use**, run `node pilot.mjs status --space default`, replacing `default` with the new name if you moved. If you used project guidance, run `node pilot.mjs instructions --space default` with that same space name to refresh `AGENTS.md` or `CLAUDE.md`. Restart the interactive agent to reload it. Replace old `goal` commands with `send --objective`.
 
 ## Multiple spaces

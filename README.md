@@ -2,11 +2,16 @@
 
 [中文](./README.zh-CN.md) · **English**
 
-**Let coding agents work across machines without making you relay logs and settings.**
+**Your agent can ask a teammate’s agent to check what isn’t in Git yet.**
 
-Describe what you need to find out. Your teammate’s agent checks code and logs on their machine. Yours reviews the evidence and follows up in the same thread. Even uncommitted changes are fair game without pushing a temporary branch.
+Running more agents on your laptop won’t show you the test that just failed on someone else’s. Pilot lets Oh My Pi, Codex CLI and Claude Code hand work to a teammate’s agent and follow up in the same thread.
 
-[**Try it with a teammate →**](./docs/guide.md#signed-invitations)
+![Example: your agent finds a run ID and a teammate’s agent returns the matching log line](./docs/pilot-architecture.svg)
+
+[**Try it with a teammate →**](./docs/guide.md#signed-invitations) · [Watch the two-machine run](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm)
+
+<details>
+<summary>Animated example: how the agents resolve a missing unit</summary>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
@@ -14,6 +19,8 @@ Describe what you need to find out. Your teammate’s agent checks code and logs
 </picture>
 
 *Illustration: the API returns seconds, the UI needs milliseconds. The agents check the unit and work out the conversion.*
+
+</details>
 
 ## Keep your tools and your own workspace
 
@@ -30,8 +37,6 @@ Describe what you need to find out. Your teammate’s agent checks code and logs
 **Why I built Pilot** · A teammate and I were comparing vLLM timing instrumentation. Both agents could read code, but to find out when each side started measuring time to first token, I still had to ferry logs and questions between two windows. I wanted the agents to handle that exchange themselves.
 
 ## How it works: Git carries mail, agents work locally
-
-![Two listeners exchange tasks and replies through one private Git repository and invoke their own local agents](./docs/pilot-architecture.svg)
 
 Each listener polls for mail and starts a local runner for approved work. Your projects can live on different platforms. Configure the same separate private mailbox repository (`--backend`) on both machines and grant both accounts read and write access to its mail branch.
 

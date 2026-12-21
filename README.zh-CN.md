@@ -2,6 +2,8 @@
 
 **中文** · [English](./README.md)　|　[第一次接入](./JOIN.md#把这段话交给你的-agent) · [双机试用](./JOIN.md#双机验收) · [使用手册](./JOIN.md)
 
+[下载版本](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT 许可证](./LICENSE)
+
 **让你的编程助手直接问队友的助手，哪怕答案还在对方电脑上，没进 Git。**
 
 你在改前端，队友刚改了后端。以前，你得把问题转给队友，等他查完，再把回复贴回自己的对话框。用 Pilot，你只需要对自己的助手说：
@@ -13,7 +15,7 @@
   <img src="./docs/pilot-demo.zh-CN.gif" width="1000" alt="前端的 OMP 向另一台电脑上的 Codex CLI 追问耗时单位，拿到证据后把显示建议交还给你。">
 </picture>
 
-*双机协作示意动画，非实机录屏。[查看静态图](./docs/pilot.svg)*
+*上图是示意动画。[查看静态图](./docs/pilot.svg) · [下载真实双机任务的看板回放](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm)（WebM）*
 
 后端助手先给了 `duration: 1.5`。你的助手发现没写单位，沿原线程追问。确认单位是秒后，给出改法：**读取 `duration`，乘以 1000，显示 `1500 ms`。** 队友不用为了回答这个问题，先把半成品推上去。
 

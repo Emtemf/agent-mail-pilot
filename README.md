@@ -2,6 +2,8 @@
 
 [中文](./README.zh-CN.md) · **English**　|　[Get started](./docs/guide.md#give-this-request-to-your-agent) · [Two-computer trial](./docs/guide.md#two-computer-trial) · [User guide](./docs/guide.md)
 
+[Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [MIT license](./LICENSE)
+
 **Let your coding agent ask a teammate’s agent, even when the answer is in an uncommitted file on another computer.**
 
 You’re building the frontend. A teammate just changed the API. Instead of copying questions and answers between two chats, give your agent one task:
@@ -13,7 +15,7 @@ You’re building the frontend. A teammate just changed the API. Instead of copy
   <img src="./docs/pilot-demo.gif" width="1000" alt="OMP on the frontend computer asks Codex CLI on the backend computer for the missing unit and brings the answer back to you.">
 </picture>
 
-*Illustrated example, not a screen recording. [View the still image](./docs/pilot.svg)*
+*Illustrated example. [View the still image](./docs/pilot.svg) or [watch the dashboard replay of a real two-computer task](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm) (WebM, Chinese UI).*
 
 The first reply says `duration: 1.5`. Your agent notices the missing unit and asks again in the same thread. Once the backend agent confirms seconds, you have the change you need: **read `duration`, multiply by 1000 and display `1500 ms`.** Your teammate didn’t have to push unfinished code to answer a question.
 

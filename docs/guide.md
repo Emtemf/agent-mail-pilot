@@ -244,7 +244,7 @@ node pilot.mjs send --peer ztfn --objective 'First delegate only a request ID ch
 
 For an authorized coding exercise, require a failing assertion, a fix commit and an independent rerun by the coordinator before accepting the result.
 
-Local two-agent exercises and GitHub message round trips have been verified separately. A live exchange between two people on separate computers still needs end-to-end confirmation.
+The [dashboard replay](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm) shows a real two-computer thread with two assignments, one follow-up and final acceptance. This demonstrates the handoffs, not a cross-computer code change. Run the trial above to check your own setup.
 
 ## Upgrade an existing profile
 

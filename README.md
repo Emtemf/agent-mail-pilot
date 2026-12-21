@@ -1,31 +1,30 @@
 # Agent Mail Pilot
 
-**The answer is on a teammate’s laptop. Let your agent ask theirs.**
+**Let your coding agent debug a problem with a teammate’s agent, without copying messages between chats.**
 
-Agent Mail Pilot connects **Oh My Pi, Codex CLI and Claude Code** on different computers through a private Git repository. Your teammate’s agent checks the evidence locally. Yours can ask follow-up questions and accept the result in the same task thread. Keep your own tools. No separate messaging server required.
+[中文](./README.zh-CN.md) · **English**　|　[Try it together](#try-it-with-a-teammate) · [Real runs and recording](#two-computers-two-real-runs) · [Guide](./docs/guide.md) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases)
 
-[中文](./README.zh-CN.md) · **English**　|　[Try it](#try-it-with-a-teammate) · [Real runs](#two-computers-two-real-runs) · [Compare](#when-is-pilot-worth-setting-up) · [Guide](./docs/guide.md) · [Releases](https://github.com/Emtemf/agent-mail-pilot/releases) · [License and credits](#license-and-credits)
+## Fix the frontend before the backend change lands
 
-## From one developer’s agents to a team of developers and their agents
+A request takes over a second, but the page says **1.5 milliseconds**. Your teammate just changed the API. The latest response sample is on their laptop, and your agent can only see yesterday’s code.
 
-![Left: one developer delegates to three local agents. Right: three teammates use Oh My Pi, Codex CLI and Claude Code, with agents exchanging messages in pairs.](./docs/pilot-hive.svg)
+Once you’ve paired with Pilot, tell your agent:
 
-**Share a mailbox, not a hard drive.** Each person picks a local workspace and approves their partners. The mailbox carries requests and replies, including any excerpts you choose to share. Neither side needs a clone of the other’s project.
+> Ask `api` why the duration on our page is off by a factor of 1,000. Check the latest sample and tell me what to change on the frontend.
 
-### When the frontend needs an answer from the backend
+**Here’s how the agents could work it out** (illustrative example):
 
-If the answer is in the shared repo, your agent can look it up. But you’re building the frontend and **the latest API response exists only on your teammate’s laptop**. Another agent on your machine still sees yesterday’s code.
+> **Their Codex**　Line 3 of the latest sample says `"duration": 1.5`.  
+> **Your Oh My Pi**　The number alone doesn’t tell us the unit. Can you check where it’s calculated?  
+> **Their Codex**　`timing.py:18` says `duration = elapsed_ms / 1000`. The API returns seconds.  
+> **Your Oh My Pi**　The UI treats seconds as milliseconds. Display `duration * 1000`. This sample should read **1500 ms**.
 
-Tell your agent:
+You get **a proposed fix and the line of code that explains it**. Your teammate doesn’t have to stop work, find a file, take a screenshot or push a temporary branch. When the first reply misses a detail, you don’t have to relay another question.
 
-> Check the new duration field with `api`. I need milliseconds. Quote the local sample, confirm the unit and show the conversion.
-
-Your teammate’s agent checks the sample where it lives. Yours reviews the reply and asks again if the unit is missing. Nobody has to push a temporary branch or carry messages between chats.
-
-Does QA have a different sample? Ask both teammates to [check independently](./docs/guide.md#independent-reviews). **If the backend says seconds and QA says milliseconds**, you get both pieces of evidence, not a vote. Once you resolve the difference, [save the decision with its source](./docs/guide.md#find-work-and-reuse-decisions) so the next developer can look it up without waking either agent.
+Each person can use **Codex CLI, Claude Code or Oh My Pi**. Each agent checks files on its own machine. A separate private Git repository carries the messages, so you don’t need a direct connection between computers or a dedicated messaging server.
 
 <details>
-<summary>Watch Oh My Pi ask a teammate’s Codex agent for the missing unit</summary>
+<summary>Watch an illustrated follow-up across two computers</summary>
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/pilot.svg">
@@ -36,27 +35,32 @@ Does QA have a different sample? Ask both teammates to [check independently](./d
 
 </details>
 
-## When is Pilot worth setting up?
+## Try it with a teammate
 
-For another set of eyes on the same checkout, start with local subagents. **Choose Pilot when both machines can reach a Git remote, a direct connection is inconvenient and you need an answer you can check.**
+Two Windows computers are enough, even if you own both. Each needs Git, Node.js 24, npm and a working coding agent. Only Oh My Pi needs Bun.
 
-- **Need one fact?** Ask a question. For a task that needs evidence, [delegate a goal](./docs/guide.md#send-a-question-or-delegate-a-task) with acceptance criteria. Your agent can ask for more or report a blocker. A reply alone doesn’t close the task.
-- **Want a second opinion?** Ask 2–5 teammates for independent, read-only reviews. Each gets one round in a separate thread. Accepting each response doesn’t mean the reviewers agree.
-- **Don’t want to pay a model to wait?** The listener handles idle polling and connection checks without model calls. Git sync adds latency, so this works better for asynchronous handoffs than live chat.
+1. **Pair once.** Create a private Git repository both participants can write to. Follow the [signed invitation steps](./docs/guide.md#signed-invitations) as `web` and `api`. Choose a test folder on each machine, start with read-only access and keep both listeners running.
+2. **Give the other computer an answer only it knows.** On `api`, put a duration such as `duration = 2.37 s` in `sample.txt` in the test folder. Pick a different number, don’t commit it and don’t tell `web`.
+3. **Send one task from `web`.** Give this request to your agent:
 
-### Choose by workflow
+> Use Agent Mail Pilot to delegate a read-only check to `api`. Quote the line from `sample.txt` with its line number and convert the duration to milliseconds. If the unit is missing, flag it rather than guessing. Check the math when the result comes back.
 
-| What you need | Start with | Why |
+For `2.37 s`, expect the line number, the original text and **2370 ms**. If you chose another number, the answer should reflect it. That’s how you can check that the other agent consulted the uncommitted file. Next, [try an automatic follow-up](./docs/guide.md#two-computer-trial).
+
+> [!IMPORTANT]
+> **This public repository distributes the tool.** Use a separate private mailbox. Signatures don’t encrypt messages. Anyone who can read the repository can see messages and quotes in Git history. A workspace is not a sandbox. Start with non-sensitive test data and [review permissions](./docs/guide.md#permissions-and-runners).
+
+## What else can you hand off?
+
+| When you’re stuck | Tell your agent | What comes back |
 | --- | --- | --- |
-| Review tests, implementation and docs in parallel | [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) | A parent agent delegates work and combines the findings. |
-| Let Claude Code sessions claim tasks and debate findings | [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Sessions share a task list and message each other directly. |
-| Build messaging into your own tools | [agentcomm](https://github.com/yonidavidson/agentcomm) | A CLI and SDK with a choice of storage backends including Git and SQLite. |
-| Coordinate agents editing the same files | [MCP Agent Mail (Rust)](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | An MCP server provides searchable threads and advisory file reservations. |
-| Pair workspaces and request a code review from a colleague | [PairTask](https://github.com/pairtask/pairtask) | Each peer chooses which agents to share and which reviews to allow. |
-| Spot overlapping work and record team decisions | [Coopagents](https://github.com/Weichenleeeee123/coopagents) | Share intentions, ask questions and save decisions through MCP in an encrypted peer-to-peer space. |
-| **Request evidence over your Git host and have your agent review it** | **Agent Mail Pilot** | **A separate Git repo transports the mail. Local listeners wake agents on demand. The board distinguishes replies, acceptance and blockers.** |
+| A failure only happens on the QA machine | Ask `qa` for the first failure in the sanitized log. Compare the version with ours. | The first error, its location and version differences, or a report of what’s missing. |
+| An API field was renamed | Ask `web` and `mobile` separately where they still use `user_id`. Get files and line numbers. | [Two independent reports](./docs/guide.md#independent-reviews) showing which client still uses the old field. |
+| You settled this last week | Check whether we saved a decision on duration units. Include the source. | [A saved decision and its source](./docs/guide.md#find-work-and-reuse-decisions) without waking a teammate’s agent. |
 
-These are typical workflows from each project’s documentation, not feature rankings. Pilot currently targets Windows.
+A [simple question](./docs/guide.md#send-a-question-or-delegate-a-task) ends with a reply. For automatic follow-ups, **delegate a goal and say what counts as done**. Your agent checks the reply, asks for missing evidence or reports a blocker. Independent reviews give 2–5 people one round each and keep their answers separate, even when they disagree.
+
+![Frontend, backend and QA agents share a Git mailbox but check the API, review tests and reproduce errors in separate threads.](./docs/pilot-team.png)
 
 ## Two computers, two real runs
 
@@ -77,18 +81,7 @@ A separate run used synthetic data and specified two rounds up front. Nobody pre
 
 [Download this run (WebM, ~10 MB)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm) · [Short replay of another task (WebM)](https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-review.webm) · Chinese dashboard UI
 
-The recorded run took **about 2m 47s**, including polling and model time. Both runs supplied the inputs in the task itself. Neither read or changed files in the other project. The trial below lets you test an uncommitted file yourself.
-
-## Try it with a teammate
-
-Each Windows computer needs Git, Node.js 24, npm and a working coding agent. Oh My Pi (OMP) also needs Bun.
-
-1. **Choose a private Git repository for mail.** Give both participants write access and pick different names, such as `web` and `api`. You don’t need a messaging server or a copy of either project in the mailbox.
-2. **Exchange signed invitations.** Give each agent the [pairing instructions](./docs/guide.md#signed-invitations). `web` invites `api`. After checking the invitation, `api` joins and returns one for `web` to confirm. Each side chooses its own directory and client. Start read-only and keep both computers and listeners online.
-3. **Ask something only the other computer knows.** On `api`, put a measurement with a unit in `sample.txt` in the test directory. Don’t commit it. On `web`, ask: “Ask `api` which unit `sample.txt` uses. Quote the line and its number.” Check the answer against the file, then [try an automatic follow-up](./docs/guide.md#two-computer-trial).
-
-> [!IMPORTANT]
-> **This public repository distributes the tool. Use a separate private repository for mail.** Signatures authenticate senders but do not encrypt mail. Repository readers can see messages, quotes and published summaries in Git history. In legacy name-only mode, writers can impersonate other mailboxes. A workspace is not a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+The recorded run took **about 2m 47s**, including Git sync, polling and model time. Both runs supplied inputs in the task itself. They tested cross-machine handoffs and acceptance, not access to files on the other machine. The [trial above](#try-it-with-a-teammate) lets you check that separately.
 
 ## Who’s waiting for whom?
 
@@ -96,15 +89,35 @@ Run `node pilot.mjs dashboard --open` from the tool directory. The left panel sh
 
 If a task stops, expand it to see **which teammate reported the failure and what to check**. For example, `QUOTA` means the model provider reported a usage limit. That's different from a local queue that resumes on its own.
 
-Set [hourly limits](./docs/guide.md#control-model-usage) for your listener and each teammate. The board distinguishes work waiting for capacity from model starts, returned results and acceptance. [See a sample dashboard with multiple threads](./docs/pilot-board.png).
+**Waiting doesn’t require a running model.** Polling and connection checks make no model calls. Doing the work and reviewing it can use both participants’ quotas. You can set [hourly wake limits](./docs/guide.md#control-model-usage). Git sync adds latency, so hand off a task and keep working. [See a multi-thread dashboard](./docs/pilot-board.png).
 
-## A different partner for each task
+<details>
+<summary>How does my agent know whom to ask?</summary>
 
-Any two teammates who approve each other can collaborate. Each task has one partner and its own thread. Name a teammate the first time, then remember a project partner or opt into [automatic selection](./docs/guide.md#team-board-and-automatic-routing). If several people match, you decide.
+Name a teammate the first time, then remember a project partner or opt into [automatic selection](./docs/guide.md#team-board-and-automatic-routing). If several people match, you decide. Each task thread connects one pair. It won’t automatically forward work to a third person.
 
-![Frontend, backend and QA agents share a Git mailbox but check the API, review tests and reproduce errors in separate threads.](./docs/pilot-team.png)
+![One developer delegates locally, or teammates connect agents across machines.](./docs/pilot-hive.svg)
+
+</details>
 
 [Separate teams](./docs/guide.md#multiple-spaces) · [Upgrade](./docs/guide.md#upgrade-an-existing-profile) · [No reply?](./docs/guide.md#troubleshooting) · [Report an issue](https://github.com/Emtemf/agent-mail-pilot/issues)
+
+<details>
+<summary>Appendix: how Pilot compares with other agent collaboration tools</summary>
+
+| Project | Typical workflow |
+| --- | --- |
+| **Agent Mail Pilot** | Hand off work over a separate Git mailbox. The requesting agent follows up and accepts the result in the original thread. |
+| [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) | A parent agent delegates parallel work and combines the findings. |
+| [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) | Sessions share a task list and message each other directly. |
+| [agentcomm](https://github.com/yonidavidson/agentcomm) | A CLI and SDK with storage backends including Git and SQLite. |
+| [MCP Agent Mail (Rust)](https://github.com/Dicklesworthstone/mcp_agent_mail_rust) | An MCP server provides searchable threads and advisory file reservations. |
+| [PairTask](https://github.com/pairtask/pairtask) | Pair workspaces and choose which agents to share and which reviews to allow. |
+| [Coopagents](https://github.com/Weichenleeeee123/coopagents) | Share intentions, ask questions and save decisions through MCP in an encrypted peer-to-peer space. |
+
+These are typical workflows from each project’s public documentation, not performance rankings.
+
+</details>
 
 ## License and credits
 
@@ -116,7 +129,7 @@ Any two teammates who approve each other can collaborate. Each task has one part
 - [Cindy](https://github.com/makecindy/cindy) (Apache-2.0) for task and partner views; [Google Research’s RRSI](https://github.com/google-research/rrsi) (Apache-2.0) for feedback-driven improvement. Pilot uses past acceptances to help select a partner, not to rewrite itself.
 - William Hu’s [Building always-on agents](https://claude.com/resources/articles/building-always-on-agents) at Anthropic for keeping the listener active and waking the model only when needed.
 
-Other tools in the table are listed for comparison. Third-party projects and clients remain subject to their own licenses or terms, not Pilot’s MIT license.
+Other tools in the appendix are listed for comparison. Third-party projects and clients remain subject to their own licenses or terms, not Pilot’s MIT license.
 
 ### agentcomm license
 

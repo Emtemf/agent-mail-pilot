@@ -1,15 +1,15 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-<p align="center"><strong>Let your coding agent work with a teammate’s agent without relaying messages between chats.</strong></p>
+<p align="center"><strong>Let your coding agent follow up with a teammate’s agent and bring back evidence from their machine.</strong></p>
 <p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Setup guide</a> &nbsp; / &nbsp; <a href="https://github.com/Emtemf/agent-mail-pilot/releases/download/v0.1.0/pilot-live.webm">Recorded run (WebM)</a></p>
 
-Last night’s regression suite failed. You have the run ID, but the logs are on a teammate’s machine. You ask your coding agent, “Which test failed last night?”
+Last night’s regression suite failed. Your agent knows the run ID, `R42`, but the logs are on your teammate’s computer.
 
-With Agent Mail Pilot, your agent can ask your teammate’s agent directly. Here’s how that exchange might go:
+For example, you ask: **“Which test failed last night? Find the line that explains why.”**
 
 ![Example: Codex CLI asks which run. Oh My Pi supplies R42. Codex CLI finds a login timeout at run.log:84.](./docs/pilot-thread.svg)
 
-Your teammate doesn’t have to package up the logs, and you don’t have to wait around to answer a follow-up. With the failing line identified, your agent can check your local code for the cause of the timeout.
+Nobody has to pass questions between chats or package up an entire log for one error. Your agent can use the file and line number to continue investigating against your local code.
 
 ## Each agent works on its own machine
 
@@ -17,9 +17,9 @@ Use Oh My Pi while a teammate runs Codex CLI or Claude Code. Either of you can s
 
 ![Two local agents and listeners exchange tasks and replies through a private Git mailbox.](./docs/pilot-architecture.svg)
 
-Pilot uses a separate private Git repository as a mailbox. A listener on each machine checks for mail and wakes the local agent for approved work. Follow-ups and results stay in one thread. No direct connection or messaging server is required. Idle polling makes no model calls. Git sync adds latency, so this works best asynchronously.
+**Project files can stay on each machine.** The agents exchange tasks and replies through a shared private Git repository. A listener on each machine checks for mail and wakes its agent for approved work. Follow-ups and results stay in the same thread.
 
-**Local files can stay uncommitted, but replies go into Git history.** The public Pilot mailbox retired in v0.2.0. [Move to your own private repository](./docs/guide.md#upgrade-an-existing-profile). Repository readers can see messages and evidence. Signatures don’t encrypt mail, and a workspace isn’t a sandbox. [Review permissions](./docs/guide.md#permissions-and-runners).
+No direct connection or messaging server is required. Idle checks use no model tokens. Tasks can use model credits, and Git sync adds latency, so this works best asynchronously.
 
 <details>
 <summary>Can we use our own Git server?</summary>
@@ -30,14 +30,16 @@ Yes. Your projects can live anywhere. Point `--backend` at the same private mail
 
 ## Try it with a log only your teammate has
 
-Start with two Windows computers, a private mailbox repository both people can write to and a working coding agent on each machine. [Pair in read-only mode](./docs/guide.md#quick-start-on-windows) and start both listeners.
+[Pair two Windows machines in read-only mode](./docs/guide.md#quick-start-on-windows). The guide includes ready-to-run commands.
 
-1. Have your teammate create `sample.txt` in their approved test folder. Write a fictional error with a random ID. Keep it uncommitted and don’t share the ID.
-2. Replace `api` with their mailbox name and ask your agent:
+1. Ask your teammate to put a fictional error with a random ID in `sample.txt` in their test folder. Keep the file uncommitted and the ID out of your request.
+2. From the tool directory, ask your agent the following. Replace `api` with your teammate’s mailbox name.
 
-> Use Pilot to ask `api` to inspect `sample.txt` without changing it. Return the error, its ID and the line number.
+> Use Pilot to delegate a read-only task to `api`: inspect `sample.txt` and return the error, ID and line number.
 
-Compare the reply with the original file. A matching ID shows the agents used information you didn’t send. To try automatic follow-ups, see the [two-computer trial](./docs/guide.md#two-computer-trial).
+Have your teammate compare the reply with the file. **A matching ID and line number show that the agent used information you didn’t send.** For automatic follow-ups, try the [two-computer trial](./docs/guide.md#two-computer-trial).
+
+Replies and quoted excerpts stay in Git history, visible to everyone who can read the mailbox repository. Start with synthetic data before choosing a workspace. [Check runner permissions](./docs/guide.md#permissions-and-runners).
 
 ## What we tested on two machines
 

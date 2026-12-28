@@ -17,7 +17,8 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
     Initiator: inspect --invite RETURN_TOKEN, verify independently, then:
                trust --invite RETURN_TOKEN [--access read], then chat and join as separate commands
     Both: identity (check strict and peer fingerprints), then probe --peer PEER
-  CLIENT: codex|claude|omp. Setup options: [--codex-model MODEL] [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
+  CLIENT: codex|claude|omp|clowder. Setup options: [--codex-model MODEL] [--proxy URL] [--runner-bin PATH] [--omp-cli PATH] [--cli PATH]
+          clowder options: [--clowder-source SLUG] [--clowder-api URL] [--clowder-targets ID1,ID2] (uses clowder emit --wait)
   trust --invite TOKEN [--access probe|chat|read|write] | access --peer NAME --access LEVEL
   budget [--hourly N --per-peer N | --off] (rolling model starts; stop before changing)
   review (--peers A,B --objective TEXT [--project ALIAS] | --batch ID) [--wait] [--timeout-ms MS --poll-ms MS]
@@ -35,7 +36,8 @@ const usage = `node pilot.mjs <command> [--space NAME | --home <private profile 
   While stopped: trust --invite TOKEN | peers --remove NAME | chat [--off]
                  projects [--add ALIAS --workspace DIR | --remove ALIAS]
                  model --codex-model MODEL | model --off (restore Codex CLI default)
-  Maintenance: init (configure only), doctor [--model], test, start, stop, restart,
+  test [--runner clowder --runner-bin PATH] (isolated fixtures, no model calls)
+  Maintenance: init (configure only), doctor [--model], start, stop, restart,
                autostart [--off], instructions [--off], update
 Use a separate private Git mailbox, not the public Pilot repo. Peer probes use no model. Doctor --model and delegated work cost tokens.`;
 
@@ -66,6 +68,9 @@ function environment(home, config) {
     AGENTCOMM_ALLOW_WRITE: c.allowWrite === true ? '1' : '0', AGENTCOMM_CLI: c.cli,
     AGENTCOMM_BACKEND: c.backend, AGENTCOMM_OUTBOX_DIR: join(home,'outbox'), AGENTCOMM_GIT_CACHE_DIR: join(home,'git-cache') });
   if (c.ompCli) env.AGENTCOMM_OMP_CLI = c.ompCli;
+  if (c.clowderSource) env.AGENTCOMM_CLOWDER_SOURCE = c.clowderSource;
+  if (c.clowderApi) env.AGENTCOMM_CLOWDER_API = c.clowderApi;
+  if (c.clowderTargets) env.AGENTCOMM_CLOWDER_TARGETS = c.clowderTargets;
   if (c.chatSince) env.AGENTCOMM_CHAT_INTAKE_SINCE = c.chatSince;
   return env;
 }
@@ -193,7 +198,7 @@ async function main() {
   if (opts.help || ['help','--help','-h'].includes(action)) return console.log(usage);
   if (process.env.PILOT_IN_LISTENER === '1') throw new Error('Nested Pilot commands are disabled inside listener runs.');
   const allowed = {
-    init: ['agent','peers','runner','runnerBin','ompCli','codexModel','workspace','backend','proxy','allowWrite','cli','invite','access'],
+    init: ['agent','peers','runner','runnerBin','ompCli','codexModel','clowderSource','clowderApi','clowderTargets','workspace','backend','proxy','allowWrite','cli','invite','access'],
     invite: ['peer','hours'], inspect: ['invite'], trust: ['invite','access'], access: ['peer','access'], identity: [],
     budget: ['hourly','perPeer','off'], review: ['peers','objective','project','batch','wait','timeoutMs','pollMs'],
     intent: ['project','topic','text','hours','off'], related: ['project','topic'],
@@ -205,6 +210,7 @@ async function main() {
     remember: ['project','peer'], forget: ['project'],
     dashboard: ['open','check','routes','backend'], doctor: ['model'], autostart: ['off','all'], instructions: ['off'], publish: ['description'],
     start: ['all'], stop: ['all'], restart: ['all'], status: ['all'],
+    test: ['runner', 'runnerBin'],
     watch: ['thread','request','timeoutMs','pollMs'],
   };
   allowed.join = [...allowed.init, 'noChat'];
@@ -308,9 +314,23 @@ async function dispatch(action, opts, args, {home, name}) {
   if (action === 'test') {
     // Tests use their own mailboxes and per-case deadlines, never this profile’s bus.
     const isolated = environment();
+    const clowder = opts.runner === 'clowder';
+    if (opts.runner !== undefined && !clowder) throw new Error('Only --runner clowder has a dedicated test');
+    if (!clowder && opts.runnerBin !== undefined) throw new Error('test --runner-bin requires --runner clowder');
+    if (clowder) {
+      const binary = (opts.runnerBin ?? process.env.CLOWDER_E2E_BIN)?.trim();
+      if (!binary || !lstatSync(resolve(binary), { throwIfNoEntry: false })?.isFile()) {
+        throw new Error('Specify an existing Clowder binary with --runner-bin PATH or CLOWDER_E2E_BIN');
+      }
+      isolated.CLOWDER_E2E_BIN = resolve(binary);
+      // Never inherit the standalone integration suite's paid smoke-test opt-in.
+      for (const key of Object.keys(isolated)) if (key.toUpperCase() === 'PILOT_E2E_REAL_MODEL') delete isolated[key];
+    }
     isolated.AGENTCOMM_CLI = await selectCli({root, home, env: isolated, opts: {cli: config?.cli}});
-    execFileSync(process.execPath, ['--test', '--test-timeout=240000', 'mail-listener.test.mjs', 'recovery.test.mjs'],
-      { cwd: root, env: isolated, stdio: 'inherit' });
+    const tests = clowder ? ['clowder-runner.test.mjs'] : ['mail-listener.test.mjs', 'recovery.test.mjs'];
+    execFileSync(process.execPath, ['--test', `--test-timeout=${clowder ? 360000 : 240000}`, ...tests],
+      { cwd: root, env: isolated, stdio: 'inherit', windowsHide: true });
+    if (clowder) return console.log('Clowder cross-process replies passed (isolated daemon, fixture members, no model calls).');
     return console.log('Local file and Git collaboration passed (fixture runners, no remote messages or model calls).');
   }
   if (!config) throw new Error(`Run join first. No configuration in ${home}`);

@@ -1,6 +1,6 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-<p align="center"><strong>Let your coding agent work with a teammate’s agent on another computer. Stop relaying messages between them.</strong><br>Claude Code · Codex CLI · Oh My Pi</p>
+<p align="center"><strong>Let your coding agent work with a teammate’s agent on another computer. Stop relaying messages between them.</strong><br>Claude Code · Codex CLI · Oh My Pi · Clowder</p>
 <p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Windows quick start</a> &nbsp; / &nbsp; <a href="#what-we-tested-on-two-machines">Recorded runs</a> &nbsp; / &nbsp; <a href="./docs/guide.md">User guide</a></p>
 
 Last night’s regression suite failed. **You have the run ID. Only your teammate has the logs.**

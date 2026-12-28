@@ -5,7 +5,23 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { configureProjects, doctor, init } from './pilot-setup.mjs';
+import { checkVersion, configureProjects, doctor, init, runnerPermissions } from './pilot-setup.mjs';
+
+test('Clowder member permissions are independent of the Pilot write flag', () => {
+  for (const allowWrite of [false, true]) {
+    assert.equal(runnerPermissions('clowder', allowWrite), 'member permissions managed by Clowder');
+  }
+  assert.equal(runnerPermissions('codex', false), 'read-only');
+});
+
+test('checkVersion accepts clowder dev builds and rejects unknown versions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pilot version-'));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const options = { cwd: root, env: { PATH: process.env.PATH } };
+  await checkVersion('clowder', process.execPath, ['-e', 'process.stdout.write("clowder dev (windows/amd64)\\n")', '--'], options);
+  await checkVersion('clowder', process.execPath, ['-e', 'process.stdout.write("clowder v2.1.2\\n")', '--'], options);
+  await assert.rejects(checkVersion('codex', process.execPath, ['-e', 'process.stdout.write("dev\\n")', '--'], options), /Could not determine codex version/);
+});
 import { gitHint, networkEnv } from './git-network.mjs';
 
 async function profile(t) {
@@ -77,12 +93,38 @@ test('failed reconfiguration preserves the complete profile, including write pol
     { backend: 'git+https://example.org/mail?branch=../bad' }, { backend: 'git+https://example.org/mail?token=private' },
     { codexModel: 'model --unsafe' }, { codexModel: '--flag' }, { codexModel: null }, { codexModel: 'model\n' },
     { codexModel: 'a'.repeat(129) }, { codexModel: 'gpt-5.1', runner: 'claude' },
+    { runner: 'clowder', clowderSource: 'Bad Source' }, { runner: 'clowder', clowderSource: '-lead' },
+    { runner: 'clowder', clowderSource: 'a'.repeat(49) }, { runner: 'clowder', clowderApi: 'http://user:pw@127.0.0.1:3030' },
+    { runner: 'clowder', clowderApi: 'ftp://127.0.0.1:3030' }, { runner: 'clowder', clowderApi: 'http://127.0.0.1:3030/api' },
+    { runner: 'clowder', clowderTargets: 'codex,,claude' }, { runner: 'clowder', clowderTargets: 'bad name' },
+    { clowderSource: 'pilot' }, { clowderApi: 'http://127.0.0.1:3030' }, { clowderTargets: 'codex' },
   ]) await assert.rejects(init({ ...ctx, opts: { ...ctx.opts, ...patch } }));
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), config);
   const next = await init({ ...ctx, opts: { ...ctx.opts, peers: ['other'], allowWrite: true, cli: ctx.cli } });
   assert.equal(next.allowWrite, true);
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), next);
   assert.deepEqual((await readdir(ctx.home)).sort(), ['config.json', 'tools']);
+});
+
+test('clowder runner saves validated source, API and targets without joining auto detection', async t => {
+  const ctx = await profile(t);
+  const selected = await init({ ...ctx, opts: { ...ctx.opts, runner: 'clowder', clowderSource: 'Pilot',
+    clowderApi: 'http://127.0.0.1:3030/', clowderTargets: 'codex, claude' } });
+  assert.equal(selected.runner, 'clowder');
+  assert.equal(selected.clowderSource, 'pilot');
+  assert.equal(selected.clowderApi, 'http://127.0.0.1:3030');
+  assert.equal(selected.clowderTargets, 'codex,claude');
+  assert.deepEqual(JSON.parse(await readFile(join(ctx.home, 'config.json'), 'utf8')), selected);
+  await assert.rejects(init({ ...ctx, opts: { ...ctx.opts, runner: 'clowder', clowderSource: 'bad source' } }));
+
+  // Auto detection must not pick clowder even when CLOWDER_BIN and PATH expose it.
+  const autoDir = join(ctx.root, 'auto-bin');
+  await mkdir(autoDir);
+  const shim = process.platform === 'win32' ? 'clowder.exe' : 'clowder';
+  await writeFile(join(autoDir, shim), 'exit 99');
+  const autoCtx = { ...ctx, home: join(ctx.root, 'auto-profile') };
+  await assert.rejects(init({ ...autoCtx, opts: { ...ctx.opts, runner: 'auto', runnerBin: undefined },
+    env: { ...ctx.env, CLOWDER_BIN: process.execPath, PATH: autoDir } }), /No runner found/);
 });
 
 test('Windows setup follows the npm OMP launcher before a second Bun installation and respects --omp-cli', { skip: process.platform !== 'win32' }, async t => {
@@ -144,6 +186,20 @@ test('approval pins the target directory and doctor detects a redirected project
   await rename(target, join(ctx.root, 'moved'));
   await symlink(ctx.opts.workspace, target, type);
   await assert.rejects(doctor({ ...ctx, config }), /canonical directory/);
+});
+
+test('doctor requires a final Clowder answer, even when interim content matches PILOT_OK', async t => {
+  const ctx = await profile(t);
+  execFileSync('git', ['init', '--bare', '--quiet', '--template=', join(ctx.root, 'mail.git')], { env: ctx.env });
+  const config = await init({ ...ctx, opts: { ...ctx.opts, runner: 'clowder' } });
+  await writeFile(join(config.workspace, 'emit'), 'process.stdout.write(process.env.REPLY);');
+  const probe = (status, final) => doctor({
+    ...ctx, config, opts: { model: true },
+    env: { ...ctx.env, REPLY: JSON.stringify({ status, final, content: 'PILOT_OK' }) },
+  });
+  await probe('complete', true);
+  await assert.rejects(probe('complete', false), /Invalid clowder model response/);
+  await assert.rejects(probe('needs_reply', true), /Invalid clowder model response/);
 });
 
 test('doctor probes the saved Codex model and falls back to the CLI default without inheriting another model', async t => {

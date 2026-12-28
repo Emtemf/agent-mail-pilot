@@ -42,3 +42,27 @@ test('successful replies can discuss errors and follow a recoverable Codex error
   assert.equal(runnerReply('codex', events.map(e => JSON.stringify(e)).join('\n')), text);
   assert.equal(runnerReply('claude', JSON.stringify({ is_error: false, result: text })), text);
 });
+
+test('Clowder wait replies return terminal content or clarifying questions and never leak failure detail', () => {
+  const reply = (value) => JSON.stringify(value, null, 2);
+  assert.equal(runnerReply('clowder', reply({ status: 'complete', final: true, content: '  consolidated answer  ' })), 'consolidated answer');
+  assert.equal(runnerReply('clowder', reply({ status: 'complete', final: true, content: 'Discussing HTTP 401 and timeout.' })), 'Discussing HTTP 401 and timeout.');
+  assert.equal(runnerReply('clowder', reply({ status: 'needs_reply', final: true, content: 'Which branch should I patch?' }), true,
+    'emit --wait: agent codex needs a human reply in the topic before this can finish'), 'Which branch should I patch?');
+  for (const [value, failed, stderr, code] of [
+    [{ status: 'error', final: true, content: '', error: `HTTP 401 unauthorized ${privateDetail}` }, true, 'emit --wait: failed', 'AUTH'],
+    [{ status: 'error', final: true, content: `partial ${privateDetail}`, error: 'quota exceeded' }, true, '', 'QUOTA'],
+    [{ status: 'complete', final: true, content: '' }, false, '', 'INVALID_REPLY'],
+    [{ status: 'progress', final: false, content: privateDetail }, false, '', 'INVALID_REPLY'],
+    [{ status: 'complete', final: false, content: privateDetail }, false, '', 'INVALID_REPLY'],
+    [{ status: 'needs_reply', content: privateDetail }, true, '', 'EXECUTION_FAILED'],
+    [null, true, `emit rejected: invalid or missing ingress credentials ${privateDetail}`, 'AUTH'],
+    [{ status: 'complete', final: true, content: privateDetail }, true, `request failed ${privateDetail}`, 'EXECUTION_FAILED'],
+  ]) {
+    assert.throws(() => runnerReply('clowder', reply(value), failed, stderr), classified(code));
+  }
+  assert.throws(() => runnerReply('clowder', `emit --wait: timed out after 30s waiting for a reply ${privateDetail}`, true,
+    'emit --wait: timed out after 30s waiting for a reply to message msg-1'), classified('TIMEOUT'));
+  assert.throws(() => runnerReply('clowder', '已投递事件（rate_limited）→ 话题 t1（消息 m1）'), classified('INVALID_REPLY'));
+  assert.throws(() => runnerReply('clowder', 'not json', true, `401 ${privateDetail}`), classified('AUTH'));
+});

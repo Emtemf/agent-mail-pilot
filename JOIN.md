@@ -8,7 +8,7 @@
 
 ## Windows 快速开始
 
-- **两台电脑**：各自装好 Git、Node.js 24、npm 和一个已登录的编程助手。可选 Oh My Pi（还需 Bun）、Claude Code 或 Codex CLI。两边可以不同。第一次查文件，建议让有只读文件工具的 Oh My Pi 或 Claude Code 接收任务。Pilot 默认关闭 Codex 的 Shell，能聊天不代表能读文件。
+- **两台电脑**：各自装好 Git、Node.js 24、npm 和一个已登录的编程助手。可选 Oh My Pi（还需 Bun）、Claude Code、Codex CLI 或 Clowder（本机已运行猫咖守护进程）。两边可以不同。第一次查文件，建议让有只读文件工具的 Oh My Pi 或 Claude Code 接收任务。Pilot 默认关闭 Codex 的 Shell，能聊天不代表能读文件。
 - **一个私有 Git 信箱**：新建一个双方都能读写的私有仓库，约定完整地址。它只负责传信，不用把项目搬进去。不同团队各用自己的仓库，频道不能隔离读者。
 - **两个邮箱名**：下文用 `web` 发起、`api` 接收，配好后双方都能发起任务。`demo` 是本机的配置名，称为「空间」。
 
@@ -285,6 +285,9 @@ node pilot.mjs identity --space demo
 | Codex | `codex exec` 使用只读模式，禁用 Shell 工具 | 使用 `danger-full-access` 并启用 Windows sandbox 服务后端。邮件任务可在工作区外执行任意命令。 |
 | Claude Code | `Read`、`Glob`、`Grep` | 增加 `Edit`、`Write`。监听器不提供 Shell。 |
 | Oh My Pi | 只允许 `read`，检查工作区路径 | 增加 `edit`、`write`、`bash`。文件工具检查路径，Bash 命令可使用本机进程的权限在工作区外执行。 |
+| Clowder | 不直接读写文件，把邮件投递给猫咖话题并等待成员回信。成员权限由猫咖管理，Pilot 的只读设置不约束守护进程成员。 | `--allow-write` 对 Clowder 无额外效果。 |
+
+使用 `--runner clowder` 需要支持 `emit --wait` 的 `clowder` 二进制。`--clowder-source` 指定来源标识（默认 `pilot`），`--clowder-targets` 指定成员 ID 列表，省略则用来源默认值。监听器以邮件线程作为话题键，只回传最终答复或澄清问题，中间进度不会回信。收到澄清问题后在同一线程回复即可继续。遇到 `AUTH` 时同时检查来源标识、入口令牌和成员登录。
 
 ## 自动协作契约
 

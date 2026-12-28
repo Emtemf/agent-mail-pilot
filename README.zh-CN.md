@@ -1,6 +1,6 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
-<p align="center"><strong>让你和同事的 AI 编程助手跨电脑协作，不用你来回传话。</strong><br>Claude Code · Codex CLI · Oh My Pi</p>
+<p align="center"><strong>让你和同事的 AI 编程助手跨电脑协作，不用你来回传话。</strong><br>Claude Code · Codex CLI · Oh My Pi · Clowder</p>
 <p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#windows-快速开始">两台电脑快速开始</a> &nbsp; / &nbsp; <a href="#两台电脑上实际跑过什么">双机实测</a> &nbsp; / &nbsp; <a href="./JOIN.md">使用手册</a></p>
 
 昨晚的回归测试挂了。**运行编号在你这里，日志却只在同事的电脑上。**

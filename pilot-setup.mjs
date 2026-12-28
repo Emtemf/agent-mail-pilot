@@ -6,12 +6,14 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { checkSpace } from './pilot-spaces.mjs';
+import { clowderReplyContent } from './execution-failure.mjs';
 import { gitHint, networkEnv, rejectToolMailbox } from './git-network.mjs';
 
 const agentcomm = '@yonidavidson/agentcomm';
 const pin = '0.21.1';
 const windows = process.platform === 'win32';
-const runners = ['codex', 'claude', 'omp'];
+const runners = ['codex', 'claude', 'omp', 'clowder'];
+const autoRunners = ['codex', 'claude', 'omp'];
 const executable = name => windows ? `${name}.exe` : name;
 
 // No shell, interactive prompts or raw child output in diagnostics (URLs, mail, model text).
@@ -144,12 +146,41 @@ function file(path, binary = false) {
   } catch { return false; }
 }
 
-function validateRunner({ runner, binary, ompCli }) {
-  if (!runners.includes(runner)) throw new Error('Choose --runner codex, claude or omp');
+function validateClowderApi(value) {
+  let url;
+  try { url = new URL(value); } catch { throw new Error('Use an http(s) URL for --clowder-api without credentials'); }
+  if (typeof value !== 'string' || !/^https?:\/\//.test(value) || !url.hostname || url.username || url.password ||
+      url.search || url.hash || /[\s\\]/.test(value) || !['', '/'].includes(url.pathname)) {
+    throw new Error('Use an http(s) URL such as http://127.0.0.1:3030 for --clowder-api without credentials or path');
+  }
+  return url.origin;
+}
+
+function validateClowderTargets(value) {
+  const items = typeof value === 'string' ? value.split(',').map(name => name.trim()) : [];
+  if (!items.length || items.some(name => !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name))) {
+    throw new Error('Use comma-separated member IDs for --clowder-targets');
+  }
+  return items.join(',');
+}
+
+function validateRunner({ runner, binary, ompCli, clowderSource, clowderApi, clowderTargets }) {
+  if (!runners.includes(runner)) throw new Error('Choose --runner codex, claude, omp or clowder');
   if (!file(binary, true)) throw new Error(`Set --runner-bin to the native ${runner === 'omp' ? 'bun' : runner} executable, not a Windows command shim`);
   if (runner === 'omp') {
     if (!file(ompCli) || !/\.[cm]?js$/i.test(ompCli)) throw new Error('Set --omp-cli to the installed Oh My Pi dist/cli.js');
   } else if (ompCli !== undefined) throw new Error('--omp-cli requires --runner omp');
+  if (runner !== 'clowder') {
+    if (clowderSource !== undefined) throw new Error('--clowder-source requires --runner clowder');
+    if (clowderApi !== undefined) throw new Error('--clowder-api requires --runner clowder');
+    if (clowderTargets !== undefined) throw new Error('--clowder-targets requires --runner clowder');
+    return;
+  }
+  if (clowderSource !== undefined && (typeof clowderSource !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(clowderSource))) {
+    throw new Error('--clowder-source must be 1-48 lowercase letters, digits, _ or -, starting with a letter or digit');
+  }
+  if (clowderApi !== undefined) validateClowderApi(clowderApi);
+  if (clowderTargets !== undefined) validateClowderTargets(clowderTargets);
 }
 
 function pinned(cli) {
@@ -217,6 +248,7 @@ function* binaries(name, { dirs, modules, local, roaming, user }) {
 }
 
 async function findBinary(name, paths, env) {
+  if (name === 'clowder' && env?.CLOWDER_BIN && file(env.CLOWDER_BIN, true)) return env.CLOWDER_BIN;
   for (const candidate of binaries(name, paths)) if (file(candidate, true)) return candidate;
   if (windows && name === 'codex') {
     // WindowsApps often denies directory enumeration. Ask Windows for the registered package.
@@ -260,13 +292,23 @@ async function selectRunner(opts, paths, env) {
     const name = basename(explicit).replace(/\.exe$/i, '').toLowerCase();
     choice = name === 'bun' ? 'omp' : name;
   }
-  if (choice !== 'auto' && !runners.includes(choice)) throw new Error('Specify --runner codex, claude or omp');
+  if (choice !== 'auto' && !runners.includes(choice)) throw new Error('Specify --runner codex, claude, omp or clowder');
   if (opts.ompCli !== undefined && choice !== 'omp') throw new Error('--omp-cli requires --runner omp');
-  for (const runner of choice === 'auto' ? runners : [choice]) {
+  if (choice !== 'clowder') {
+    for (const [key, flag] of [['clowderSource', '--clowder-source'], ['clowderApi', '--clowder-api'], ['clowderTargets', '--clowder-targets']]) {
+      if (opts[key] !== undefined) throw new Error(`${flag} requires --runner clowder`);
+    }
+  }
+  for (const runner of choice === 'auto' ? autoRunners : [choice]) {
     const binary = explicit ? resolve(explicit) : await findBinary(runner === 'omp' ? 'bun' : runner, paths, env);
     const selected = { runner, binary };
     if (opts.codexModel !== undefined) selected.codexModel = validateCodexModel(runner, opts.codexModel);
     if (runner === 'omp') selected.ompCli = opts.ompCli === undefined ? findOmp(paths) : resolve(text(opts.ompCli, '--omp-cli'));
+    if (runner === 'clowder') {
+      if (opts.clowderSource !== undefined) selected.clowderSource = text(opts.clowderSource, '--clowder-source').toLowerCase();
+      if (opts.clowderApi !== undefined) selected.clowderApi = validateClowderApi(text(opts.clowderApi, '--clowder-api'));
+      if (opts.clowderTargets !== undefined) selected.clowderTargets = validateClowderTargets(text(opts.clowderTargets, '--clowder-targets'));
+    }
     if (choice === 'auto' && (!binary || (runner === 'omp' && !selected.ompCli))) continue;
     validateRunner(selected);
     return selected;
@@ -318,6 +360,11 @@ export function profileEnv(env, { proxy, runner, codexModel } = {}) {
   return result;
 }
 
+export function runnerPermissions(runner, allowWrite) {
+  if (runner === 'clowder') return 'member permissions managed by Clowder';
+  return allowWrite ? 'WRITE ENABLED' : 'read-only';
+}
+
 export async function init(ctx) {
   const { home, opts } = ctx;
   const peers = Array.isArray(opts.peers) ? opts.peers : [opts.peers];
@@ -340,9 +387,11 @@ export async function init(ctx) {
   config.cli = await selectCli(ctx, paths, env);
 
   await saveProfile(home, config);
-  console.log(`Saved ${join(home, 'config.json')}: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} (${config.allowWrite ? 'WRITE ENABLED' : 'read-only'})`);
+  const permissions = runnerPermissions(config.runner, config.allowWrite);
+  console.log(`Saved ${join(home, 'config.json')}: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} (${permissions})`);
   if (config.codexModel) console.log(`Codex model: ${config.codexModel}`);
   console.log(`Runner: ${config.binary}${config.ompCli ? ` ${config.ompCli}` : ''}\nagentcomm ${pin}: ${config.cli}`);
+  if (config.runner === 'clowder') console.log(`Clowder: source=${config.clowderSource ?? 'pilot'} api=${config.clowderApi ?? 'local'} targets=${config.clowderTargets ?? 'source default'}`);
   if (config.allowWrite) console.log('Trust all approved peers: write mode may allow commands outside the workspace.');
   return config;
 }
@@ -375,14 +424,14 @@ async function checkGit(home, env, { remote, ref }) {
   } finally { await rm(cwd, { recursive: true, force: true, maxRetries: 3 }); }
 }
 
-async function checkVersion(label, file, args, options) {
+export async function checkVersion(label, file, args, options) {
   const output = await run(`${label} --version; check the configured installation`, file, [...args, '--version'], options);
-  const version = output.match(/\d+\.\d+(?:\.\d+)*(?:-[\w.-]+)?/)?.[0];
+  const version = output.match(/\d+\.\d+(?:\.\d+)*(?:-[\w.-]+)?/)?.[0] || (label === 'clowder' && /\bdev\b/.test(output) ? 'dev' : undefined);
   if (!version) throw new Error(`Could not determine ${label} version`);
   console.log(`${label} ${version}`);
 }
 
-async function probe({ runner, binary, ompCli }, options) {
+async function probe({ runner, binary, ompCli, clowderSource, clowderApi, clowderTargets }, options) {
   const prompt = 'Do not use tools. Reply with exactly PILOT_OK and nothing else.';
   const { env } = options;
   const args = runner === 'codex'
@@ -392,7 +441,11 @@ async function probe({ runner, binary, ompCli }, options) {
       ? ['-p', '--output-format', 'json', '--safe-mode', '--strict-mcp-config', '--tools', '', '--no-session-persistence',
         ...(env.AGENTCOMM_CLAUDE_SETTINGS ? ['--settings', env.AGENTCOMM_CLAUDE_SETTINGS] : []),
         ...(env.AGENTCOMM_CLAUDE_MODEL ? ['--model', env.AGENTCOMM_CLAUDE_MODEL] : [])]
-      : [ompCli, '--print', '--no-session', '--offline', '--no-tools', '--no-context-files', '--no-extensions', '--no-skills', prompt];
+      : runner === 'clowder'
+        ? ['emit', '--source', clowderSource || 'pilot', '--mode', 'wake', '--wait', '--timeout', '115s',
+          ...(clowderApi ? ['--api', clowderApi] : []), ...(clowderTargets ? ['--targets', clowderTargets] : []),
+          ...(env.CLOWDER_TOKEN ? ['--token', env.CLOWDER_TOKEN] : []), '-']
+        : [ompCli, '--print', '--no-session', '--offline', '--no-tools', '--no-context-files', '--no-extensions', '--no-skills', prompt];
   console.log(`Requesting one ${runner} model reply (may consume tokens)`);
   const output = await run(`${runner} model probe; check runner login, model and network`, binary, args,
     { ...options, timeout: 120_000, input: runner === 'omp' ? undefined : prompt, codex: runner === 'codex' });
@@ -404,9 +457,14 @@ async function probe({ runner, binary, ompCli }, options) {
     } else if (runner === 'claude') {
       const result = JSON.parse(output);
       if (!result.is_error) reply = result.result;
+    } else if (runner === 'clowder') {
+      const result = JSON.parse(output);
+      if (result?.status !== 'complete') throw new Error('Clowder probe did not complete');
+      reply = clowderReplyContent(result);
+      if (!reply) throw new Error('Clowder probe returned no final answer');
     } else reply = output;
   } catch { throw new Error(`Invalid ${runner} model response; check CLI compatibility`); }
-  if (typeof reply !== 'string' || reply.trim() !== 'PILOT_OK') throw new Error(`${runner} model did not return the requested reply; check login and model settings`);
+  if (typeof reply !== 'string' || reply.trim().replace(/^["']+|["']+$/g, '') !== 'PILOT_OK') throw new Error(`${runner} model did not return the requested reply; check login and model settings`);
   console.log(`${runner} model reply OK`);
 }
 
@@ -418,7 +476,8 @@ export async function doctor({ config, opts, home, env }) {
   validateRunner(config);
   validateCli(config.cli);
   const options = { cwd: home, env: profileEnv(env, config) };
-  console.log(`Config OK: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} write=${config.allowWrite}`);
+  const permissions = config.runner === 'clowder' ? runnerPermissions(config.runner, config.allowWrite) : `write=${config.allowWrite}`;
+  console.log(`Config OK: ${config.agent} peers=${config.peers.join(',')} runner=${config.runner} workspace=${config.workspace} ${permissions}`);
   if (config.runner === 'codex') console.log(`Codex model: ${config.codexModel ?? 'CLI default'}`);
   console.log(`Node ${process.version}`);
   if (Number(process.versions.node.split('.')[0]) < 18) throw new Error('Install Node.js 18 or newer');

@@ -10,6 +10,18 @@ import { pathToFileURL } from 'node:url';
 
 const pilot = fileURLToPath(new URL('./pilot.mjs', import.meta.url));
 const exec = promisify(execFile);
+
+test('dedicated Clowder test rejects missing binaries instead of reporting a skipped run as success', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'pilot test '));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const run = (...args) => exec(process.execPath, [pilot, 'test', '--home', home, ...args], {
+    windowsHide: true, env: { ...process.env, CLOWDER_E2E_BIN: '', CLOWDER_BIN: process.execPath },
+  });
+  await assert.rejects(run('--runner', 'clowder'), /existing Clowder binary/);
+  await assert.rejects(run('--runner', 'clowder', '--runner-bin', join(home, 'missing')), /existing Clowder binary/);
+  await assert.rejects(run('--runner-bin', process.execPath), /requires --runner clowder/);
+  await assert.rejects(run('--runner', 'other'), /Only --runner clowder/);
+});
 for (const [runner, original] of [['omp',undefined], ['claude',''], ['codex','My original instructions\r\n']]) {
   test(`project guidance preserves ${runner} workspace contents`, async t => {
     const home = await mkdtemp(join(tmpdir(), 'pilot profile '));

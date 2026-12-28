@@ -286,6 +286,16 @@ Only use `--allow-write` if you trust every approved participant with the runner
 | Claude Code | `Read`, `Glob`, `Grep` | Adds `Edit` and `Write`. The listener does not offer a shell. |
 | Oh My Pi | `read` with workspace path checks | Adds `edit`, `write` and `bash`. File tools check paths. Bash commands can run outside the workspace with the process's privileges. |
 
+### Clowder
+
+Run `node pilot.mjs test --runner clowder --runner-bin "C:\path\to\clowder.exe"` to check the reply bridge on Windows. Use a trusted build with `emit --wait`, Git, Go (`go` on PATH or `GO_BIN`) and the pinned agentcomm CLI. You can set `CLOWDER_E2E_BIN` instead of `--runner-bin`. The test starts its own loopback daemon with disposable data, signed file mail and scripted members. It checks handoffs, clarification, SSE replay and sanitized failures without calling a model. Plain `node pilot.mjs test` runs the separate file and Git collaboration checks.
+
+Use `--runner clowder` with a binary that supports `emit --wait`. Set `--clowder-source` to the configured source slug (default `pilot`). Use `--clowder-targets` for comma-separated member IDs or omit it to use the source defaults. Check each member's workspace and tool permissions in Clowder before accepting mail. Pilot's read-only setting does not constrain daemon members.
+
+For a local daemon, leave `CLOWDER_TOKEN` unset. For authenticated ingress, supply the source token through the listener environment and set `--clowder-api` to the daemon URL. Pilot passes the token as `--token` to the CLI, so local process listings may expose it. Use a trusted host and redact command lines before sharing diagnostics.
+
+The listener uses the mail thread as the topic key and waits for the reply to the current request. A final `needs_reply` question reaches the sender even when the CLI exits nonzero. Reply in the same thread to continue. If you receive `AUTH`, check the source and ingress token as well as the member login. `doctor --model` requires a final `complete` answer and may consume tokens.
+
 ## Collaboration scope
 
 Either peer can start a new task without restarting. Each objective creates a new thread. Your listener queues a `GOAL`, sends a `TASK` and reviews the delegate's `RESULT`. It can request more evidence in that thread before sending `DONE` or `BLOCKED`. Deliver code through the project repository. Include the commit, files changed, test results and remaining risks in the report. Mail does not grant repository access or deploy changes.

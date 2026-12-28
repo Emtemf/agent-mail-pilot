@@ -40,7 +40,7 @@ export function failureInfo({ from, envelope }) {
 // More specific provider errors take precedence over a generic HTTP status.
 const signals = [
   ['QUOTA', /insufficient_quota|quota (?:exceeded|exhausted)|exceeded your current quota|usage[_ ]limit[_ ](?:reached|exceeded)|hit your usage limit|credit balance|insufficient (?:funds|credits|balance)|billing_hard_limit|额度不足|余额不足|额度已用完/i],
-  ['AUTH', /authentication[_ ](?:error|failed)|invalid[_ ](?:api[_ ]?key|token)|incorrect api key|not logged in|login required|please (?:log|sign) in|unauthorized|token (?:has )?expired|未登录|认证失败/i],
+  ['AUTH', /authentication[_ ](?:error|failed)|invalid[_ ](?:api[_ ]?key|token)|invalid or missing ingress credentials|incorrect api key|not logged in|login required|please (?:log|sign) in|unauthorized|token (?:has )?expired|未登录|认证失败/i],
   ['MODEL', /model_not_found|unknown model|model .{0,120}(?:does not exist|not found|not supported)|模型不存在/i],
   ['RATE_LIMIT', /rate[_ -]?limit|too many requests|请求过于频繁/i],
   ['TIMEOUT', /\b(?:ETIMEDOUT|ESOCKETTIMEDOUT|timeout|timed out)\b|请求超时/i],
@@ -62,6 +62,14 @@ export function runnerError(detail, fallback = 'EXECUTION_FAILED') {
 
 // Codex can emit a failed turn on stdout even when stderr is empty. Do not
 // search successful assistant messages or tool results for diagnostic words.
+export function clowderReplyContent(result, failed = false) {
+  if (result?.final !== true || typeof result.content !== 'string') return '';
+  if (result.status === 'needs_reply' || (result.status === 'complete' && !failed)) {
+    return result.content.trim();
+  }
+  return '';
+}
+
 export function runnerReply(runner, output, failed = false, stderr = '') {
   let reply, diagnostic, reportedFailure = failed;
   try {
@@ -73,6 +81,18 @@ export function runnerReply(runner, output, failed = false, stderr = '') {
       } else {
         reportedFailure ||= end?.type === 'turn.failed';
         diagnostic = end?.error ?? events.findLast(e => e?.type === 'error')?.message;
+      }
+    } else if (runner === 'clowder') {
+      const result = JSON.parse(output);
+      const content = clowderReplyContent(result, failed);
+      if (content) {
+        reply = content;
+      } else {
+        diagnostic = typeof result?.error === 'string' ? result.error : undefined;
+        if (failed || result?.status === 'error') {
+          reportedFailure = true;
+          diagnostic ??= result?.status;
+        }
       }
     } else {
       const result = JSON.parse(output);

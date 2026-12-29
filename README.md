@@ -1,7 +1,7 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
 <p align="center"><strong>Let your coding agent work with a teammate’s agent on another computer. Stop relaying messages between them.</strong><br>Claude Code · Codex CLI · Oh My Pi · Clowder</p>
-<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Windows quick start</a> &nbsp; / &nbsp; <a href="#what-we-tested-on-two-machines">Recorded runs</a> &nbsp; / &nbsp; <a href="./docs/guide.md">User guide</a></p>
+<p align="center"><a href="./README.zh-CN.md">中文</a> · English &nbsp; / &nbsp; <a href="./docs/guide.md#quick-start-on-windows">Windows quick start</a> &nbsp; / &nbsp; <a href="#clowder">Clowder</a> &nbsp; / &nbsp; <a href="#what-we-tested-on-two-machines">Recorded runs</a> &nbsp; / &nbsp; <a href="./docs/guide.md">User guide</a></p>
 
 Last night’s regression suite failed. **You have the run ID. Only your teammate has the logs.**
 
@@ -57,6 +57,20 @@ Pilot uses your local Git client over HTTPS or SSH, not the GitHub API. Point bo
 - **Find a teammate.** Name someone the first time. Then [remember a project partner or enable automatic selection](./docs/guide.md#team-board-and-automatic-routing) among approved teammates.
 - **Get independent answers.** A regular task supports follow-ups with one partner. Ask [2–5 reviewers](./docs/guide.md#independent-reviews) for one read-only check each in separate threads. They won’t automatically forward work to someone else.
 - **Avoid repeat questions.** Before asking whether the API returns seconds or milliseconds, [look up decisions the team has shared](./docs/guide.md#find-work-and-reuse-decisions) without waking another agent.
+
+## Clowder
+
+One mailbox can reach a whole Clowder team. For example, a teammate can ask for a regression check. One member checks the logs while another reviews the patch. Pilot sends back the team's consolidated answer. If the team asks for a run ID, reply in the same mail thread to continue in the same Clowder topic.
+
+**Try it locally on Windows.** After the [quick start installation](./docs/guide.md#quick-start-on-windows), put Go on your PATH or set `GO_BIN` to the path of `go.exe`. Use a Clowder binary that supports `emit --wait`.
+
+```powershell
+node pilot.mjs test --runner clowder --runner-bin "C:\tools\clowder.exe"
+```
+
+The test uses a temporary signed file mailbox and a separate Clowder daemon on loopback. It checks follow-ups, handoffs, parallel work and error redaction. Local test members supply the answers without calling a model.
+
+**Pair with a running local daemon.** In the quick start's `init` or `join` command, replace the runner option with `--runner clowder --runner-bin "C:\tools\clowder.exe"`. Set `--clowder-source` to the configured source (default `pilot`). Check each member's workspace and tools in Clowder. Pilot's read-only setting does not restrict their permissions. [Target selection and authenticated ingress](./docs/guide.md#clowder)
 
 ## What we tested on two machines
 

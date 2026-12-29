@@ -1,7 +1,7 @@
 <h1 align="center"><img src="./docs/pilot-bay.svg" width="100%" alt="Agent Mail Pilot"></h1>
 
 <p align="center"><strong>让你和同事的 AI 编程助手跨电脑协作，不用你来回传话。</strong><br>Claude Code · Codex CLI · Oh My Pi · Clowder</p>
-<p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#windows-快速开始">两台电脑快速开始</a> &nbsp; / &nbsp; <a href="#两台电脑上实际跑过什么">双机实测</a> &nbsp; / &nbsp; <a href="./JOIN.md">使用手册</a></p>
+<p align="center">中文 · <a href="./README.md">English</a> &nbsp; / &nbsp; <a href="./JOIN.md#windows-快速开始">两台电脑快速开始</a> &nbsp; / &nbsp; <a href="#clowder">接入猫咖</a> &nbsp; / &nbsp; <a href="#两台电脑上实际跑过什么">双机实测</a> &nbsp; / &nbsp; <a href="./JOIN.md">使用手册</a></p>
 
 昨晚的回归测试挂了。**运行编号在你这里，日志却只在同事的电脑上。**
 
@@ -57,6 +57,20 @@ Pilot 通过本机 Git 使用 HTTPS 或 SSH，不依赖 GitHub API。两端的 `
 - **找人**：第一次直接点名。以后可以[记住项目搭档或启用自动选人](./JOIN.md#团队看板与自动选人)，从已授权的成员里找合适的人。
 - **分头核对**：普通任务可以反复追问同一位搭档。需要多方意见时，可请 [2–5 位同事独立核对](./JOIN.md#多人独立核对)，每人一条独立对话、一次只读检查，不会自动转派给第三人。
 - **少问一遍**：先查[团队已分享的结论](./JOIN.md#找人和复用结论)。比如「接口返回的是秒还是毫秒」，有记录就能直接看，不用再唤醒同事的助手。
+
+## Clowder
+
+一个邮箱就能接入整个猫咖团队。比如同事发来一封邮件，请你们排查回归失败。猫咖可以安排一位成员查日志，另一位核对补丁，Pilot 把团队汇总后的答复发回去。如果成员追问运行编号，同事在原邮件线程里补充，团队就能在同一个猫咖话题里继续查。
+
+**先在 Windows 本机试跑。** 按[快速开始](./JOIN.md#windows-快速开始)装好工具，把 Go 加入 PATH，或用 `GO_BIN` 指定 `go.exe` 的路径。将示例中的 `C:\tools\clowder.exe` 换成你本机支持 `emit --wait` 的猫咖程序路径。
+
+```powershell
+node pilot.mjs test --runner clowder --runner-bin "C:\tools\clowder.exe"
+```
+
+测试会创建临时文件信箱，收发签名邮件，并在本机回环地址启动独立的猫咖守护进程，验证追问、交接、并行协作和错误脱敏。回复由本地测试成员生成，不调用模型。
+
+**接入正在运行的本机猫咖。** 把快速开始里 `init` 或 `join` 命令的执行器参数换成 `--runner clowder --runner-bin "C:\tools\clowder.exe"`。用 `--clowder-source` 指定已配置的来源标识，默认是 `pilot`。接收邮件前，请在猫咖里核对每位成员的工作区和工具权限。Pilot 的只读设置无法限制猫咖成员的权限。[指定成员与排查认证错误](./JOIN.md#授权范围与执行器)
 
 ## 两台电脑上实际跑过什么？
 
